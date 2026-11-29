@@ -1,16 +1,15 @@
-// "ISI DARI KAWAL" – SATU KLIK PER PAKET (DECISIONS 811).
+// "ISI DARI KAWAL" – PRATINJAU LALU KONFIRMASI PER PAKET (DECISIONS 811/812).
 //
-// Ketetapan user 2026-11-29: data personel Kawal diterima (tanpa usulan
-// satu-satu), sekali klik di paket: semua lokasi satu orang → diisi di kontrak;
-// tidak seragam → per lokasi. Tetap bisa diubah manual; sinkron tidak
-// menyentuhnya. Yang dijaga:
-//  1. tanpa `contract.manage` → ditolak, tidak ada yang berubah;
-//  2. seragam → kontrak diisi; penimpaan lokasi yang menyebut orang lain
-//     dikosongkan beserta coretannya; coretan & NIP orang sebelumnya dilepas;
-//  3. tidak seragam → per lokasi; PPK/TL tidak seragam tidak ditebak, disebut;
-//  4. klik kedua → "sudah sesuai"; isian manual sesudahnya tidak ditimpa
-//     sampai diklik lagi;
-//  5. tanpa data Kawal → pesan jelas.
+// Yang dijaga:
+//  1. tanpa `contract.manage` → ditolak; tanpa centang / kunci basi → ditolak;
+//  2. HANYA nama yang ditulis – NIP dan coretan tanda tangan TIDAK PERNAH
+//     disentuh (teguran user 2026-11-29);
+//  3. peran per lokasi: ada lokasi paket tanpa data Kawal → per lokasi, lokasi
+//     itu tidak disentuh (teguran user: "pengawas lapangan tiap lokasi berbeda");
+//  4. semua lokasi paket sepakat → kontrak; isian khusus lokasi orang lain
+//     ikut diganti namanya, coretannya tetap;
+//  5. hanya baris yang dicentang yang ditulis;
+//  6. isian manual sesudahnya bertahan melewati sinkron.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 process.env.APP_ENV ??= "test";
@@ -44,12 +43,20 @@ const { isiPenandaTanganDariKawalAction } = await import("@/lib/kawal/personel-a
 const sfx = `pi${Date.now().toString(36)}`;
 const ids = { org: "", admin: "", kontrak: "", paket: "", A: "", B: "", C: "" };
 
-const form = (o: Record<string, string>) => {
+const { dataPersonelKontrak } = await import("@/lib/kawal/personel-data");
+const { rencanaIsiPaket, kunciTulis } = await import("@/lib/kawal/personel");
+
+/** Kunci baris pratinjau saat ini – sama dengan yang dicentang di layar. */
+async function kunci(contractId: string) {
+  const d = (await dataPersonelKontrak(ids.org, contractId))!;
+  return rencanaIsiPaket(d.kontrak, d.pasangan).tulis.map(kunciTulis);
+}
+async function klik(contractId = ids.kontrak, pilih?: string[]) {
   const f = new FormData();
-  for (const [k, v] of Object.entries(o)) f.set(k, v);
-  return f;
-};
-const klik = () => isiPenandaTanganDariKawalAction(undefined, form({ contractId: ids.kontrak }));
+  f.set("contractId", contractId);
+  for (const k of pilih ?? (await kunci(contractId))) f.append("pilih", k);
+  return isiPenandaTanganDariKawalAction(undefined, f);
+}
 const kontrak = () => db.contract.findUniqueOrThrow({ where: { id: ids.kontrak } });
 const lokasi = (id: string) => db.location.findUniqueOrThrow({ where: { id } });
 
@@ -135,61 +142,86 @@ afterAll(async () => {
   await db.$executeRawUnsafe('TRUNCATE TABLE "organizations" RESTART IDENTITY CASCADE');
 });
 
-describe("isi penanda tangan dari Kawal – satu klik per paket", () => {
+describe("isi penanda tangan dari Kawal – pratinjau lalu konfirmasi", () => {
   it("tanpa data personel Kawal → pesan jelas, tidak ada yang berubah", async () => {
-    const r = await klik();
+    const r = await klik(ids.kontrak, ["kontrak:ppk"]);
     expect(r?.error).toMatch(/Belum ada data personel Kawal/);
     expect((await kontrak()).ppkName).toBe("PPK Lama");
   });
 
-  it("tanpa contract.manage → ditolak", async () => {
+  it("tanpa contract.manage → ditolak; tanpa centang → ditolak; kunci basi → ditolak", async () => {
     await snapshotBaru({ 9001: {}, 9002: { pengawasPusatUserId: 302, pengawasPusatNama: "TL Lain" } });
     sesi = { ...sesi, role: "site_manager" };
-    const r = await klik();
+    expect((await klik())?.error).toMatch(/izin/);
     sesi = { ...sesi, role: "super_admin" };
-    expect(r?.error).toMatch(/izin/);
+    expect((await klik(ids.kontrak, []))?.error).toMatch(/Belum ada yang dicentang/);
+    expect((await klik(ids.kontrak, ["kontrak:pengawas_lapangan"]))?.error).toMatch(/sudah berubah/);
     expect((await kontrak()).ppkName).toBe("PPK Lama");
   });
 
-  it("satu klik: seragam → kontrak, tidak seragam → lokasi; coretan & NIP orang sebelumnya dilepas; TL tidak seragam disebut", async () => {
-    const r = await klik();
-    expect(r?.success).toMatch(/penanda tangan diisi dari Kawal/);
-    expect(r?.peringatan).toMatch(/Team Leader tidak diisi/);
-    expect(r?.peringatan).toMatch(/dilepas/);
+  it("HANYA yang dicentang ditulis, HANYA nama: NIP & coretan utuh; lokasi tanpa data Kawal tidak disentuh", async () => {
+    const semua = await kunci(ids.kontrak);
+    // PPK seragam (peran kontrak) → kontrak; TL tidak seragam → tidak ada barisnya.
+    expect(semua).toContain("kontrak:ppk");
+    expect(semua.some((k) => k.startsWith("kontrak:team_leader"))).toBe(false);
+    // Ada lokasi paket tanpa data Kawal (Gama) → peran per lokasi diisi per lokasi.
+    expect(semua.some((k) => k === "kontrak:pengawas_lapangan" || k === "kontrak:co_team_leader" || k === "kontrak:wakil_sah")).toBe(false);
+    const tanpaPengawasBeta = semua.filter((k) => k !== `lokasi:pengawas_lapangan:${ids.B}`);
+
+    const r = await klik(ids.kontrak, tanpaPengawasBeta);
+    expect(r?.success).toMatch(/NIP dan coretan tanda tangan tidak diubah/);
 
     const k = await kontrak();
-    // PPK seragam (101) → kontrak; coretan & NIP PPK Lama dilepas.
-    expect(k).toMatchObject({ ppkName: "Umar Soleh, S.Pi, M.Si", ppkNip: null, ppkTtdKey: null });
-    // COTL seragam (401) → kontrak.
-    expect(k.coTeamLeaderName).toBe("Achmad Komar, ST");
-    // TL tidak seragam → tidak ditebak.
-    expect(k.teamLeaderName).toBe("TL Lama");
-    // Wakil Sah & Pengawas tidak seragam → kontrak tetap.
-    expect(k.wakilSahName).toBe("Wakil Kontrak");
-    expect(k.supervisorName).toBeNull();
+    expect(k).toMatchObject({ ppkName: "Umar Soleh, S.Pi, M.Si", ppkNip: "198001012000011001", ppkTtdKey: "ttd/ppk-lama.webp" });
+    expect(k).toMatchObject({ teamLeaderName: "TL Lama", coTeamLeaderName: "COTL Lama", wakilSahName: "Wakil Kontrak", supervisorName: null });
 
-    const a = await lokasi(ids.A);
-    // COTL: penimpaan lokasi orang lain dikosongkan beserta coretannya.
-    expect(a).toMatchObject({ coTeamLeaderName: null, coTeamLeaderTtdKey: null });
-    // Wakil Sah per lokasi; NIP & coretan Wakil Lokal Lama dilepas.
-    expect(a).toMatchObject({ wakilSahName: "Wakil 9001", wakilSahNip: null, wakilSahTtdKey: null, supervisorName: "Pengawas 9001" });
-    expect(await lokasi(ids.B)).toMatchObject({ wakilSahName: "Wakil 9002", supervisorName: "Pengawas 9002", coTeamLeaderName: null });
-    // Lokasi tanpa Kawal: penimpaan COTL orang lain ikut dikosongkan supaya isi kontrak yang berlaku.
-    expect((await lokasi(ids.C)).coTeamLeaderName).toBeNull();
+    expect(await lokasi(ids.A)).toMatchObject({
+      coTeamLeaderName: "Achmad Komar, ST",
+      coTeamLeaderTtdKey: "ttd/cotl-lama.webp",
+      wakilSahName: "Wakil 9001",
+      wakilSahNip: "197001012000011001",
+      wakilSahTtdKey: "ttd/ws-lama.webp",
+      supervisorName: "Pengawas 9001",
+    });
+    // Beta: pengawasnya tidak dicentang → tetap kosong.
+    expect(await lokasi(ids.B)).toMatchObject({ wakilSahName: "Wakil 9002", coTeamLeaderName: "Achmad Komar, ST", supervisorName: null });
+    // Gama tanpa data Kawal: tidak disentuh.
+    expect(await lokasi(ids.C)).toMatchObject({ coTeamLeaderName: "COTL Gama", supervisorName: null });
 
     const jejak = await db.auditLog.findMany({ where: { action: "kawal.personel_isi" } });
-    expect(jejak.length).toBeGreaterThanOrEqual(6);
+    expect(jejak.length).toBe(tanpaPengawasBeta.length);
     expect(jejak.every((j) => j.userId === ids.admin)).toBe(true);
   });
 
-  it("klik kedua → sudah sesuai; isian manual sesudahnya tidak ditimpa sampai diklik lagi", async () => {
-    expect((await klik())?.success).toMatch(/sudah sesuai Kawal/);
+  it("isian manual sesudahnya bertahan melewati sinkron; pratinjau menampilkannya lagi sebagai sebelum → sesudah", async () => {
     await db.location.update({ where: { id: ids.A }, data: { supervisorName: "Diubah Manual" } });
-    // Snapshot baru (sinkron) tidak menyentuh penanda tangan.
     await snapshotBaru({ 9001: {}, 9002: { pengawasPusatUserId: 302, pengawasPusatNama: "TL Lain" } });
     expect((await lokasi(ids.A)).supervisorName).toBe("Diubah Manual");
-    // Klik lagi → kembali menurut Kawal.
-    await klik();
-    expect((await lokasi(ids.A)).supervisorName).toBe("Pengawas 9001");
+    const d = (await dataPersonelKontrak(ids.org, ids.kontrak))!;
+    const baris = rencanaIsiPaket(d.kontrak, d.pasangan).tulis.find((t) => kunciTulis(t) === `lokasi:pengawas_lapangan:${ids.A}`);
+    expect(baris).toMatchObject({ sebelum: "Diubah Manual", nama: "Pengawas 9001" });
+  });
+
+  it("semua lokasi paket sepakat → diisi di kontrak; isian khusus lokasi orang lain ikut diganti namanya, coretannya tetap", async () => {
+    const vendor = await db.vendor.create({ data: { orgId: ids.org, name: `PT Dua ${sfx}` } });
+    const paket2 = (await db.package.create({ data: { orgId: ids.org, name: `Paket Dua ${sfx}`, stage: "pelaksanaan" } })).id;
+    const k2 = (
+      await db.contract.create({
+        data: { packageId: paket2, vendorId: vendor.id, contractNumber: `KTR2/${sfx}`, contractValue: 1n, signedDate: new Date("2026-07-20"), coTeamLeaderName: "Achmad K." },
+      })
+    ).id;
+    const l1 = (await db.location.create({ data: { packageId: paket2, name: "Satu", slug: `satu-${sfx}`, village: "Satu", regency: "C", province: "P", coTeamLeaderName: "Orang Lain", coTeamLeaderTtdKey: "ttd/ol.webp" } })).id;
+    const l2 = (await db.location.create({ data: { packageId: paket2, name: "Dua", slug: `dua-${sfx}`, village: "Dua", regency: "C", province: "P" } })).id;
+    await db.kawalLocationMap.create({ data: { kawalId: 9101, locationId: l1, status: "dikonfirmasi" } });
+    await db.kawalLocationMap.create({ data: { kawalId: 9102, locationId: l2, status: "dikonfirmasi" } });
+    await snapshotBaru({ 9001: {}, 9002: {}, 9101: { pengawasWilayahNama: "Achmad Komar, ST., MT" }, 9102: { pengawasWilayahNama: "Achmad Komar" } });
+
+    const keys = await kunci(k2);
+    expect(keys).toContain("kontrak:co_team_leader");
+    // "Achmad K." di kontrak = orang yang sama (inisial) → tetap ditulis karena isian khusus Satu menyebut orang lain.
+    await klik(k2, ["kontrak:co_team_leader"]);
+    expect((await db.contract.findUniqueOrThrow({ where: { id: k2 } })).coTeamLeaderName).toBe("Achmad Komar, ST., MT");
+    expect(await lokasi(l1)).toMatchObject({ coTeamLeaderName: "Achmad Komar, ST., MT", coTeamLeaderTtdKey: "ttd/ol.webp" });
+    expect((await lokasi(l2)).coTeamLeaderName).toBeNull();
   });
 });

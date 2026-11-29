@@ -14,7 +14,7 @@ import { requireUser } from "@/lib/auth/session";
 import { requireCapabilityPage } from "@/lib/auth/page-guard";
 import { can } from "@/lib/authz";
 import { PACKAGE_STAGE_LABEL } from "@/lib/lifecycle";
-import { formatPct, formatRupiah, formatTanggal, jakartaDateKey } from "@/lib/format";
+import { formatPct, formatRupiah, formatTanggal, formatTanggalWaktu, jakartaDateKey } from "@/lib/format";
 import { adendumTertunda } from "@/lib/package/aktivasi-adendum";
 import { belumDipetakan } from "@/lib/rab/padanan-draft";
 import { akhirKontrak, akhirSebelumAdendum, tambahHari } from "@/lib/progress-calc";
@@ -40,9 +40,9 @@ import {
 } from "./kontrak-forms";
 import { presignKeys } from "@/lib/photos";
 import { PERSONEL_KONTRAK } from "@/lib/laporan/penandatangan";
-import { PETA_PERAN_KAWAL, rencanaIsiPaket } from "@/lib/kawal/personel";
+import { kunciTulis, PETA_PERAN_KAWAL, rencanaIsiPaket } from "@/lib/kawal/personel";
 import { dataPersonelKontrak } from "@/lib/kawal/personel-data";
-import { IsiDariKawal } from "./isi-dari-kawal";
+import { IsiDariKawal, type KelompokPratinjau } from "./isi-dari-kawal";
 import { AmendmentDocUpload } from "./amendment-doc-upload";
 import { AksiTile } from "./aksi-tile";
 
@@ -70,14 +70,31 @@ export default async function KontrakPage({
     dataKawal && dataKawal.pasangan.some((x) => x.kawal) ? rencanaIsiPaket(dataKawal.kontrak, dataKawal.pasangan) : null;
   const namaLokasiKawal = new Map((dataKawal?.pasangan ?? []).map((x) => [x.lokasi.id, x.lokasi.name]));
   const jumlahKawal = rencanaKawal?.tulis.length ?? 0;
-  const rincianKawal =
-    (rencanaKawal?.tulis ?? [])
-      .slice(0, 8)
-      .map(
-        (t) =>
-          `${PETA_PERAN_KAWAL[t.peran].label}${t.tingkat === "lokasi" ? ` ${namaLokasiKawal.get(t.locationId)}` : " (semua lokasi)"}: ${t.nama}`,
-      )
-      .join("; ") + (jumlahKawal > 8 ? `; dan ${jumlahKawal - 8} lainnya.` : ".");
+  // Pratinjau sebelum → sesudah (DECISIONS 812): kontrak dulu, lalu per lokasi.
+  const kelompokKawal: KelompokPratinjau[] = [];
+  if (rencanaKawal) {
+    const baris = (t: (typeof rencanaKawal.tulis)[number]) => ({
+      kunci: kunciTulis(t),
+      peran: PETA_PERAN_KAWAL[t.peran].label,
+      sebelum: t.sebelum,
+      sesudah: t.nama,
+      ikutLokasi: t.tingkat === "kontrak" ? t.samakanLokasi.map((id) => namaLokasiKawal.get(id) ?? "lokasi lain") : [],
+    });
+    const kontrakBaris = rencanaKawal.tulis.filter((t) => t.tingkat === "kontrak");
+    if (kontrakBaris.length) {
+      kelompokKawal.push({ judul: "Semua lokasi", keterangan: "diisi di kontrak", baris: kontrakBaris.map(baris) });
+    }
+    for (const l of dataKawal?.pasangan ?? []) {
+      const b = rencanaKawal.tulis.filter((t) => t.tingkat === "lokasi" && t.locationId === l.lokasi.id);
+      if (b.length) kelompokKawal.push({ judul: l.lokasi.name, keterangan: "khusus lokasi ini", baris: b.map(baris) });
+    }
+  }
+  const tidakDiisiKawal = (rencanaKawal?.tidakSeragam ?? []).map(
+    (t) =>
+      `${PETA_PERAN_KAWAL[t.peran].label}: Kawal menyebut orang berbeda – ` +
+      t.sebaran.map((x) => `${x.nama} (${x.lokasi.join(", ")})`).join("; ") +
+      ". Isi manual di Kelola nama.",
+  );
   const canAmend = can(user.role, "amendment.manage");
   const canEditContract = can(user.role, "contract.edit");
   // Mode minggu punya kapabilitasnya sendiri: PM boleh, tanpa ikut membuka
@@ -492,7 +509,20 @@ export default async function KontrakPage({
                 </dl>
               )}
             </Drawer>
-            {jumlahKawal > 0 ? <IsiDariKawal contractId={contract.id} jumlah={jumlahKawal} rincian={rincianKawal} /> : null}
+            {rencanaKawal && (jumlahKawal > 0 || tidakDiisiKawal.length > 0) ? (
+              <Drawer
+                trigger={jumlahKawal ? `Isi dari Kawal (${jumlahKawal})` : "Isi dari Kawal"}
+                title="Isi penanda tangan dari Kawal"
+                subtitle="Periksa sebelum → sesudah, lalu Terapkan."
+              >
+                <IsiDariKawal
+                  contractId={contract.id}
+                  dataKawal={dataKawal?.snapshotAt ? formatTanggalWaktu(dataKawal.snapshotAt) : null}
+                  kelompok={kelompokKawal}
+                  tidakDiisi={tidakDiisiKawal}
+                />
+              </Drawer>
+            ) : null}
             </>
           }
         />
