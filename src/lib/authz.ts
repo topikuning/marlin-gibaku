@@ -125,12 +125,12 @@ export const CAPABILITIES = [
   // mengurus fotonya sendiri; ini untuk foto unggahan orang lain.
   "photo.manage_others",
   "wa.configure", // atur grup WhatsApp per paket + tes koneksi WAHA (sementara super_admin saja)
-  // Tautan KELUAR ke folder Google Drive vendor ("Lihat di Drive") — super_admin
-  // SAJA (permintaan user 2026-08-22). Di seberang tautan itu tidak ada lagi
-  // pembatasan lokasi yang berlaku di MARLIN, dan bagi orang lapangan ia tidak
-  // menambah apa pun: keadaan "sudah ke Drive" sudah terbaca dari lencananya.
-  // Ini kemampuan MELIHAT TAUTAN, bukan mengunggah — unggahannya tetap
-  // `report.export`.
+  // Tautan KELUAR ke Google Drive ("Lihat di Drive", "Buka folder Drive") –
+  // Site Manager ke atas (user 2026-11-29, DECISIONS 809; sebelumnya super_admin
+  // saja, 2026-08-22). Bisa-tidaknya dibuka diputuskan Google menurut akun
+  // Google orangnya, bukan oleh MARLIN. Ini kemampuan MELIHAT TAUTAN saja:
+  // mengunggah tetap `report.export`, mengelola folder Drive paket tetap
+  // `wa.configure` (super_admin).
   "gdrive.open_folder",
   "progress.view",
   "issue.manage",
@@ -277,6 +277,8 @@ const PELAKSANA: Capability[] = [
 
 const SITE_MANAGER: Capability[] = [
   ...PELAKSANA,
+  // Tautan Google Drive (bukan pengelolaannya) – Site Manager ke atas (DECISIONS 809).
+  "gdrive.open_folder",
   // Foto unggahan orang lain di laporan harian – Site Manager ke atas (792).
   "photo.manage_others",
   // Uang mulai Site Manager – Pelaksana tidak melihat rupiah (DECISIONS 735).
@@ -459,7 +461,6 @@ export const ROLE_CAPABILITIES: Record<UserRole, ReadonlySet<Capability>> = {
     // daily_report.unfinalize = membuka laporan yang sudah final, super_admin saja.
     // contact.view_all = melihat kontak milik akun lain, super_admin saja.
     // document.delete = hapus permanen dokumen, super_admin saja (batalkan cukup).
-    // gdrive.open_folder = tautan keluar ke folder Drive vendor, super_admin saja.
     // finance.* = SEMENTARA super_admin saja — lihat catatan di bawah.
     CAPABILITIES.filter(
       (c) =>
@@ -470,7 +471,6 @@ export const ROLE_CAPABILITIES: Record<UserRole, ReadonlySet<Capability>> = {
         c !== "daily_report.unfinalize" &&
         c !== "contact.view_all" &&
         c !== "document.delete" &&
-        c !== "gdrive.open_folder" &&
         c !== "location.correct" &&
         // Arsip pencabutan lokasi: super_admin SAJA (user 2026-09-06).
         c !== "location_scope.archive" &&

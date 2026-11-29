@@ -9,6 +9,13 @@ import { barisKawal, RAHASIA, responsKawal } from "../fixtures/kawal-sintetis";
 
 const serialisasi = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
+/**
+ * Catatan selain rangkuman personel. Bentuk 2026-10-18 tidak memuat semua
+ * field personel (DECISIONS 808), jadi rangkumannya selalu ada di fixture ini;
+ * isinya diuji di `kawal-personel-parser.test.ts`.
+ */
+const catatanLain = (c: string[]) => c.filter((x) => !/^(Field|Isi field) personel/.test(x));
+
 describe("parser Kawal", () => {
   it("membaca bentuk yang terbukti: angka, teks angka, teks JSON kurva, array campuran", () => {
     const r = parseResponsKawal(responsKawal([barisKawal({ id: 7, actual: 12.5, target: 20 })]));
@@ -52,8 +59,10 @@ describe("parser Kawal", () => {
     const r = parseResponsKawal(responsKawal([barisKawal({ id: 1 }), barisKawal({ id: 2 })]));
     const keluar = serialisasi(r);
     for (const v of Object.values(RAHASIA)) expect(keluar, v).not.toContain(v);
-    expect(keluar).not.toContain("4242");
     expect(keluar).not.toContain("rahasia");
+    // Sejak DECISIONS 808 (user 2026-11-29) nama & `*_user_id` personel memang
+    // diambil – pagar nomor HP dan token tetap.
+    expect(keluar).toContain("4242");
   });
 
   it("field yang dipakai HILANG = seluruh tarikan ditolak, disebut namanya", () => {
@@ -202,7 +211,7 @@ describe("parser Kawal", () => {
       if (!r.ok) continue;
       expect(r.baris[0].sarana[0].nilai, nilai).toBe(harap);
       expect(r.baris[0].nilaiLokasi, nilai).toBe(harap);
-      expect(r.catatan, nilai).toEqual([]);
+      expect(catatanLain(r.catatan), nilai).toEqual([]);
     }
   });
 
@@ -217,7 +226,7 @@ describe("parser Kawal", () => {
     expect(r.baris).toHaveLength(2);
     expect(r.baris[1].sarana[0].nilai).toBe(1_500_000_000n);
     expect(r.baris[1].sarana[1]).toMatchObject({ kawalItemId: 33402, nama: "Gudang Beku", nilai: null });
-    expect(r.catatan).toEqual([
+    expect(catatanLain(r.catatan)).toEqual([
       "Baris 2 (id Kawal 334): nilai sarana ke-2 (id 33402) bukan angka – disimpan kosong.",
     ]);
     expect(serialisasi(r)).not.toContain("menunggu adendum");

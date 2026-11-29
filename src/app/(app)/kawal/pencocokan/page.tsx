@@ -1,6 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Banner, Card, CardBody, CardHeader, KpiCard, PageHeader, StatusPill, type ComboOption } from "@/components/ui";
+import {
+  Banner,
+  ButtonLink,
+  Card,
+  CardBody,
+  CardHeader,
+  KpiCard,
+  PageHeader,
+  StatusPill,
+  type ComboOption,
+} from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { requireCapabilityPage } from "@/lib/auth/page-guard";
 import { can } from "@/lib/authz";
@@ -75,6 +85,11 @@ export default async function KawalPencocokanPage() {
         <PageHeader
           title="Kawal KNMP – Pencocokan Lokasi"
           description="Lokasi di Kawal dipasangkan dengan lokasi MARLIN supaya progresnya bisa dibandingkan. Data Kawal hanya pembanding, bukan angka resmi."
+          actions={
+            <ButtonLink href="/kawal/personel" variant="secondary">
+              Usulan personel
+            </ButtonLink>
+          }
         />
 
         {!akunSiap ? (

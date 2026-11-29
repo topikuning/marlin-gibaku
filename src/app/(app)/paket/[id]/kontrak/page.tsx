@@ -40,6 +40,8 @@ import {
 } from "./kontrak-forms";
 import { presignKeys } from "@/lib/photos";
 import { PERSONEL_KONTRAK } from "@/lib/laporan/penandatangan";
+import { perluTindakan } from "@/lib/kawal/personel";
+import { usulanPersonelKawal } from "@/lib/kawal/personel-data";
 import { AmendmentDocUpload } from "./amendment-doc-upload";
 import { AksiTile } from "./aksi-tile";
 
@@ -60,6 +62,17 @@ export default async function KontrakPage({
 
   const contract = pkg.contract;
   const canContract = can(user.role, "contract.manage");
+  // Tanda "menurut Kawal" di PPK/TL (DECISIONS 808) – hanya tanda, tidak mengisi apa pun.
+  const usulanKontrak =
+    contract && can(user.role, "kawal.view")
+      ? (await usulanPersonelKawal(user.orgId, { contractId: contract.id })).paket
+          .flatMap((p) => p.usulan)
+          .filter((u) => u.tingkat === "kontrak" && perluTindakan(u))
+      : [];
+  const bedaKawal = {
+    ppk: usulanKontrak.find((u) => u.peran === "ppk")?.nilaiKawal ?? null,
+    teamLeader: usulanKontrak.find((u) => u.peran === "team_leader")?.nilaiKawal ?? null,
+  };
   const canAmend = can(user.role, "amendment.manage");
   const canEditContract = can(user.role, "contract.edit");
   // Mode minggu punya kapabilitasnya sendiri: PM boleh, tanpa ikut membuka
@@ -404,9 +417,12 @@ export default async function KontrakPage({
         <AksiTile
           judul="Penanda tangan dokumen KKP"
           penjelasan={
-            canContract
+            (canContract
               ? "Nama PPK, Wakil Sah PPK, konsultan pengawas, dan penyedia yang tercetak pada bagian tanda tangan laporan."
-              : "Nama yang tercetak pada bagian tanda tangan laporan. Hanya pengelola kontrak yang boleh mengubahnya."
+              : "Nama yang tercetak pada bagian tanda tangan laporan. Hanya pengelola kontrak yang boleh mengubahnya.") +
+            (usulanKontrak.length
+              ? ` Kawal mencatat ${usulanKontrak.map((u) => `${u.peran === "ppk" ? "PPK" : "Team Leader"} ${u.nilaiKawal}`).join(" dan ")} – berbeda dengan di sini.`
+              : "")
           }
           aksi={
             <Drawer
@@ -418,6 +434,7 @@ export default async function KontrakPage({
               {canContract ? (
                 <SignatoriesForm
                   contractId={contract.id}
+                  kawal={bedaKawal}
                   value={{
                     ppkName: contract.ppkName,
                     ppkNip: contract.ppkNip,

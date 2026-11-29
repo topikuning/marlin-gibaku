@@ -51,7 +51,7 @@ export function BarisLaporanHarian({
   hasDrive: boolean;
   wahaOn: boolean;
   driveOn: boolean;
-  /** `gdrive.open_folder` – hanya super admin (lihat authz.ts). */
+  /** `gdrive.open_folder` – Site Manager ke atas (DECISIONS 809, lihat authz.ts). */
   bolehBukaDrive: boolean;
 }) {
   return (
@@ -120,17 +120,14 @@ export function BarisLaporanHarian({
             </span>
           ) : null}
           {/*
-            "Lihat di Drive" HANYA untuk super admin (permintaan user 2026-08-22).
+            "Lihat di Drive": Site Manager ke atas (user 2026-11-29, DECISIONS 809;
+            sebelumnya super admin saja). Bisa-tidaknya dibuka diputuskan Google
+            menurut akun Google orangnya – MARLIN tidak membagikan folder.
 
             Aturannya di `authz.ts` sebagai capability `gdrive.open_folder`, BUKAN
-            `role === "super_admin"` yang diketik di komponen: perbandingan peran
-            yang berserakan di layar persis yang membuat matriks izin tidak lagi
-            bisa dipercaya sebagai jawaban tunggal "siapa boleh apa".
-
-            Alasannya: tautan itu membuka folder Drive milik vendor, di luar
-            MARLIN – di seberangnya tidak ada lagi pembatasan lokasi yang berlaku
-            di aplikasi ini. Untuk orang lapangan ia juga tidak menambah apa pun:
-            keadaan "sudah ke Drive" sudah terbaca dari lencana di sebelahnya.
+            perbandingan peran yang diketik di komponen: perbandingan yang
+            berserakan di layar membuat matriks izin tidak lagi bisa dipercaya
+            sebagai jawaban tunggal "siapa boleh apa".
           */}
           {bolehBukaDrive && r.drive?.tautan ? (
             <a

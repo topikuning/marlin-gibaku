@@ -204,6 +204,14 @@ konstanta – lihat "Ambang termin: dua sumber" di Pengendalian Terpadu.
   DECISIONS 678), tetapi slide progres paparan belum memakainya dan merakit gabungan
   sendiri (`paparan/snapshot.ts`) – dua jalur kurva paket.
 
+## FUTURE · NIP penanda tangan dari Daftar Pengguna Kawal (DECISIONS 808)
+- Ide: isi NIP PPK/Wakil Sah dari halaman Daftar Pengguna Kawal. DITUNDA sadar:
+  butuh halaman Kawal selain `GET /api/knmp/locations` (dilarang di putaran 808,
+  Kawal = baca saja) dan hak admin Kawal; NIP penyedia di sana nomor buatan sistem.
+  Sampai diputuskan, NIP tetap diisi manual dan tidak pernah diisi dari Kawal.
+- Pertanyaan terbuka untuk user: arti pasti field `pengawasan` (nama atau status
+  kehadiran), dan apakah nomor WA pengawas boleh muncul di ekspor/PDF (bawaan: tidak).
+
 ## FUTURE · Chat grup & kop surat — lanjutan (DECISIONS 135)
 - Penjadwalan OTOMATIS ringkasan harian chat grup (tiap pagi utk H-1) — butuh
   scheduler; opsi: Railway cron job memanggil route internal. Perlu keputusan.

@@ -468,35 +468,35 @@ model User {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization         Organization            @relation(fields: [orgId], references: [id])
+  organization         Organization             @relation(fields: [orgId], references: [id])
   sessions             Session[]
   assignments          LocationAssignment[]
   auditLogs            AuditLog[]
-  creator              User?                   @relation("UserCreator", fields: [createdById], references: [id])
-  createdUsers         User[]                  @relation("UserCreator")
-  waContacts           WaContact[]             @relation("WaContactOwner")
-  waAliases            WaSenderAlias[]         @relation("WaSenderAliasCreator")
+  creator              User?                    @relation("UserCreator", fields: [createdById], references: [id])
+  createdUsers         User[]                   @relation("UserCreator")
+  waContacts           WaContact[]              @relation("WaContactOwner")
+  waAliases            WaSenderAlias[]          @relation("WaSenderAliasCreator")
   devicePermissions    DevicePermission[]
   rabApprovals         RabRevisionApproval[]
   scopeApprovals       LocationScopeApproval[]
-  ahspPadanan          AhspPadanan[]           @relation("AhspPadananDecider")
-  hsdDiubah            HargaSatuanDasar[]      @relation("HsdUpdater")
-  hsdUsulanDiminta     HsdUsulanRun[]          @relation("HsdUsulanPeminta")
-  raplRincian          RaplRincian[]           @relation("RaplRincianUpdater")
-  backupIsian          RabBackupIsian[]        @relation("BackupIsianPenulis")
-  analisaAiDiminta     RaplAnalisaAiRun[]      @relation("AnalisaAiPeminta")
-  waDiminta            WaOutbound[]            @relation("WaOutboundPeminta")
-  analisaAiDiputus     RaplAnalisaAi[]         @relation("AnalisaAiPemutus")
+  ahspPadanan          AhspPadanan[]            @relation("AhspPadananDecider")
+  hsdDiubah            HargaSatuanDasar[]       @relation("HsdUpdater")
+  hsdUsulanDiminta     HsdUsulanRun[]           @relation("HsdUsulanPeminta")
+  raplRincian          RaplRincian[]            @relation("RaplRincianUpdater")
+  backupIsian          RabBackupIsian[]         @relation("BackupIsianPenulis")
+  analisaAiDiminta     RaplAnalisaAiRun[]       @relation("AnalisaAiPeminta")
+  waDiminta            WaOutbound[]             @relation("WaOutboundPeminta")
+  analisaAiDiputus     RaplAnalisaAi[]          @relation("AnalisaAiPemutus")
   waVerification       WaVerification?
   waLaporSesi          WaLaporSesi?
-  waUsulanDiajukan     WaUsulan[]              @relation("WaUsulanPengusul")
-  waUsulanDiputus      WaUsulan[]              @relation("WaUsulanPemutus")
-  suratPenyediaDibuat  SuratPenyedia[]         @relation("SuratPenyediaPembuat")
+  waUsulanDiajukan     WaUsulan[]               @relation("WaUsulanPengusul")
+  waUsulanDiputus      WaUsulan[]               @relation("WaUsulanPemutus")
+  suratPenyediaDibuat  SuratPenyedia[]          @relation("SuratPenyediaPembuat")
   terminProgresDiubah  TerminProgresKonsultan[] @relation("TerminProgresPengubah")
-  waPersetujuanUntuk   WaPersetujuan[]         @relation("WaPersetujuanUntuk")
-  waPersetujuanPemohon WaPersetujuan[]         @relation("WaPersetujuanPemohon")
-  padananAktifDiajukan RabPadananAktif[]       @relation("PadananAktifDiajukan")
-  padananAktifSetuju   RabPadananAktifSetuju[] @relation("PadananAktifSetuju")
+  waPersetujuanUntuk   WaPersetujuan[]          @relation("WaPersetujuanUntuk")
+  waPersetujuanPemohon WaPersetujuan[]          @relation("WaPersetujuanPemohon")
+  padananAktifDiajukan RabPadananAktif[]        @relation("PadananAktifDiajukan")
+  padananAktifSetuju   RabPadananAktifSetuju[]  @relation("PadananAktifSetuju")
 
   @@index([orgId])
   @@index([role])
@@ -1014,7 +1014,7 @@ model GDriveJob {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  package  Package  @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  package  Package   @relation(fields: [packageId], references: [id], onDelete: Cascade)
   location Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
 
   @@unique([kind, refKey])
@@ -1459,14 +1459,15 @@ model Contract {
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  package       Package             @relation(fields: [packageId], references: [id])
-  vendor        Vendor              @relation(fields: [vendorId], references: [id])
-  amendments    ContractAmendment[]
-  ownerBillings OwnerBilling[]
-  documents     Document[]
-  termin        ContractTermin[]
-  suratPenyedia SuratPenyedia[]
-  terminProgres TerminProgresKonsultan[]
+  package                Package                  @relation(fields: [packageId], references: [id])
+  vendor                 Vendor                   @relation(fields: [vendorId], references: [id])
+  amendments             ContractAmendment[]
+  ownerBillings          OwnerBilling[]
+  documents              Document[]
+  termin                 ContractTermin[]
+  suratPenyedia          SuratPenyedia[]
+  terminProgres          TerminProgresKonsultan[]
+  kawalPersonelKeputusan KawalPersonelKeputusan[]
 
   @@index([vendorId])
   @@map("contracts")
@@ -1574,7 +1575,7 @@ model ContractAmendment {
   createdById   String?  @map("created_by_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  contract     Contract              @relation(fields: [contractId], references: [id])
+  contract     Contract                   @relation(fields: [contractId], references: [id])
   documents    Document[]
   rabRevisions RabRevision[]
   scopeChanges LocationScopeChange[]
@@ -1669,43 +1670,45 @@ model Location {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  package             Package                 @relation(fields: [packageId], references: [id])
+  package                Package                  @relation(fields: [packageId], references: [id])
   /// Perubahan lingkup lewat adendum: lokasi MASUK atau DICABUT dari kontrak.
-  scopeChanges        LocationScopeChange[]
-  hargaSatuanDasar    HargaSatuanDasar[]
-  hsdUsulanRun        HsdUsulanRun[]
-  raplRincian         RaplRincian[]
-  analisaAiRun        RaplAnalisaAiRun[]
-  analisaAi           RaplAnalisaAi[]
-  statusHistory       LocationStatusHistory[]
-  assignments         LocationAssignment[]
-  rabRevisions        RabRevision[]
-  baselines           Baseline[]
-  weeklyPlans         WeeklyPlan[]
-  dailyReports        DailyReport[]
-  pekerjaanLuarRab    PekerjaanLuarRab[]
-  fieldActivities     FieldActivity[]
-  issues              Issue[]
-  budgetLines         BudgetLine[]
-  commitments         Commitment[]
-  expenses            Expense[]
-  invoices            Invoice[]
-  documents           Document[]
-  milestones          AdminMilestone[]
-  alerts              Alert[]
-  photos              Photo[]
-  weatherObservations WeatherObservation[]
-  cuacaSatelitJam     CuacaSatelitJam[]
-  masterLocation      MasterLocation?
-  gdriveJobs          GDriveJob[]
-  findings            Finding[]
-  inspections         Inspection[]
-  letters             Letter[]
-  kawalMap            KawalLocationMap?
-  kawalSaranaMaps     KawalSaranaMap[]
-  waLaporSesi         WaLaporSesi[]
-  waUsulan            WaUsulan[]
-  padananAktif        RabPadananAktif[]
+  scopeChanges           LocationScopeChange[]
+  hargaSatuanDasar       HargaSatuanDasar[]
+  hsdUsulanRun           HsdUsulanRun[]
+  raplRincian            RaplRincian[]
+  analisaAiRun           RaplAnalisaAiRun[]
+  analisaAi              RaplAnalisaAi[]
+  statusHistory          LocationStatusHistory[]
+  assignments            LocationAssignment[]
+  rabRevisions           RabRevision[]
+  baselines              Baseline[]
+  weeklyPlans            WeeklyPlan[]
+  dailyReports           DailyReport[]
+  pekerjaanLuarRab       PekerjaanLuarRab[]
+  fieldActivities        FieldActivity[]
+  issues                 Issue[]
+  budgetLines            BudgetLine[]
+  commitments            Commitment[]
+  expenses               Expense[]
+  invoices               Invoice[]
+  documents              Document[]
+  milestones             AdminMilestone[]
+  alerts                 Alert[]
+  photos                 Photo[]
+  weatherObservations    WeatherObservation[]
+  cuacaSatelitJam        CuacaSatelitJam[]
+  masterLocation         MasterLocation?
+  gdriveJobs             GDriveJob[]
+  findings               Finding[]
+  inspections            Inspection[]
+  letters                Letter[]
+  kawalMap               KawalLocationMap?
+  kawalSaranaMaps        KawalSaranaMap[]
+  waLaporSesi            WaLaporSesi[]
+  waUsulan               WaUsulan[]
+  padananAktif           RabPadananAktif[]
+  kontakPengawasKawal    KontakPengawasKawal[]
+  kawalPersonelKeputusan KawalPersonelKeputusan[]
 
   @@index([packageId])
   @@index([province])
@@ -1884,27 +1887,27 @@ model RabRevisionApproval {
 /// Pohon RAB satu tabel (kategori → sub → grup → item).
 /// lineageKey = path stabil ("I#6.1#a") untuk carry-over realisasi lintas revisi.
 model RabNode {
-  id         String      @id @default(uuid()) @db.Uuid
-  revisionId String      @map("revision_id") @db.Uuid
-  parentId   String?     @map("parent_id") @db.Uuid
-  kind       RabNodeKind
-  code       String
-  name       String
-  volume     Decimal?    @db.Decimal(15, 3)
-  unit       String?
-  unitPrice  Decimal?    @map("unit_price") @db.Decimal(15, 2)
-  amount     BigInt      @default(0)
-  lineageKey String      @map("lineage_key")
+  id              String      @id @default(uuid()) @db.Uuid
+  revisionId      String      @map("revision_id") @db.Uuid
+  parentId        String?     @map("parent_id") @db.Uuid
+  kind            RabNodeKind
+  code            String
+  name            String
+  volume          Decimal?    @db.Decimal(15, 3)
+  unit            String?
+  unitPrice       Decimal?    @map("unit_price") @db.Decimal(15, 2)
+  amount          BigInt      @default(0)
+  lineageKey      String      @map("lineage_key")
   /// Kunci item DRAFT sebelum ia mewarisi kunci item kontrak lama lewat
   /// pemetaan di halaman draft adendum (DECISIONS 754). Terisi = node ini
   /// dipasangkan di tahap draft dan bisa dilepas lagi; null = kuncinya sendiri.
-  lineageSemula String?  @map("lineage_semula")
+  lineageSemula   String?     @map("lineage_semula")
   /// Kunci item kontrak yang DISERAHKAN baris draft ini ke item pasangannya
   /// (DECISIONS 756): item kontrak yang volumenya dinolkan di draft dipasangkan
   /// ke item baru, item baru mewarisi kuncinya, dan baris bervolume 0 ini
   /// memakai kunci lain. Diisi supaya Lepas bisa mengembalikannya.
-  lineageTergeser String? @map("lineage_tergeser")
-  sortOrder  Int         @map("sort_order")
+  lineageTergeser String?     @map("lineage_tergeser")
+  sortOrder       Int         @map("sort_order")
 
   revision     RabRevision       @relation(fields: [revisionId], references: [id], onDelete: Cascade)
   parent       RabNode?          @relation("rabTree", fields: [parentId], references: [id], onDelete: Cascade)
@@ -4625,11 +4628,54 @@ model KawalLocationSnapshot {
   maxWeeks              Int?      @map("max_weeks")
   lastActualWeek        Int?      @map("last_actual_week")
   lastPelaksanaWeek     Int?      @map("last_pelaksana_week")
-  /// Semua kurva Kawal: { rencanaKumulatif, realisasiKumulatif, … , k, r, a1, a2, a3, pelaksana } → (angka|null)[]
+  /// Semua kurva Kawal: { rencanaKumulatif, realisasiKumulatif, … , k, r, a1, a2, a3, pelaksana,
+  /// kontrakKumulatif } → (angka|null)[]. Sejak respons 2026-11-29 `k…pelaksana`
+  /// (`kurva_*_json`) tidak dikirim lagi → daftar kosong = TIDAK ADA, bukan 0.
   kurva                 Json
   remarkKondisiUmum     String?   @map("remark_kondisi_umum")
   remarkHambatan        String?   @map("remark_hambatan")
   remarkSaranInstruksi  String?   @map("remark_saran_instruksi")
+
+  /// PERSONEL menurut Kawal (DECISIONS 808) – RUJUKAN, tidak pernah menimpa
+  /// penanda tangan MARLIN sendiri (usulan → ditinjau → diterima/ditolak).
+  /// Kunci orang = `*_user_id` Kawal, bukan nama. Nama sudah dipisah dari isi
+  /// kurungnya (`*Keterangan`; untuk PPK `ppkJabatan`). NOMOR HP TIDAK di sini:
+  /// tabel ini append-only, jadi nomor yang sudah masuk tidak bisa dibuang lagi
+  /// – nomor tiga peran pengawas hanya di `KontakPengawasKawal`.
+  /// Kosong di snapshot sebelum 808 = belum diambil, bukan "tidak ada".
+  ppkUserId                 Int?      @map("ppk_user_id")
+  ppkNama                   String?   @map("ppk_nama")
+  ppkJabatan                String?   @map("ppk_jabatan")
+  wakilSahUserId            Int?      @map("wakil_sah_user_id")
+  wakilSahNama              String?   @map("wakil_sah_nama")
+  wakilSahKeterangan        String?   @map("wakil_sah_keterangan")
+  /// Team Leader = `pengawas_pusat`.
+  pengawasPusatUserId       Int?      @map("pengawas_pusat_user_id")
+  pengawasPusatNama         String?   @map("pengawas_pusat_nama")
+  pengawasPusatKeterangan   String?   @map("pengawas_pusat_keterangan")
+  /// Koordinator Team Leader (COTL) = `pengawas_wilayah`.
+  pengawasWilayahUserId     Int?      @map("pengawas_wilayah_user_id")
+  pengawasWilayahNama       String?   @map("pengawas_wilayah_nama")
+  pengawasWilayahKeterangan String?   @map("pengawas_wilayah_keterangan")
+  /// Pengawas Lapangan = `nama_pengawas`.
+  pengawasUserId            Int?      @map("pengawas_user_id")
+  pengawasNama              String?   @map("pengawas_nama")
+  pengawasKeterangan        String?   @map("pengawas_keterangan")
+  picWilayahUserId          Int?      @map("pic_wilayah_user_id")
+  picWilayahNama            String?   @map("pic_wilayah_nama")
+  picWilayahLabel           String?   @map("pic_wilayah_label")
+  direkturUserId            Int?      @map("direktur_user_id")
+  direkturNama              String?   @map("direktur_nama")
+  /// `pengawasan` apa adanya – kadang nama, kadang status ("Belum Onsite").
+  /// Tampil sebagai "Pengawasan (Kawal)", tidak pernah jadi sumber nama.
+  pengawasanMentah          String?   @map("pengawasan_mentah")
+  /// Kontrak KONSULTAN pengawas menurut Kawal – rujukan (DECISIONS 808).
+  noKontrakPengawas         String?   @map("no_kontrak_pengawas")
+  nilaiKontrakPengawas      BigInt?   @map("nilai_kontrak_pengawas")
+  /// `has_adendum`. Null = snapshot sebelum 808 (belum diambil).
+  adaAdendum                Boolean?  @map("ada_adendum")
+  labelAdendum              String?   @map("label_adendum")
+  tglAdendum                DateTime? @map("tgl_adendum") @db.Date
 
   snapshot KawalSnapshot         @relation(fields: [snapshotId], references: [id])
   sarana   KawalSaranaSnapshot[]
@@ -4725,4 +4771,70 @@ model KawalSyncRun {
 
   @@index([startedAt])
   @@map("kawal_sync_runs")
+}
+
+/// KONTAK WA PENGAWAS MENURUT KAWAL (DECISIONS 808) – Team Leader, COTL,
+/// Pengawas Lapangan per lokasi MARLIN yang berpasangan.
+///
+/// RUJUKAN, bukan penanda tangan: diganti seluruhnya tiap sinkron berhasil, dan
+/// peran yang tidak lagi punya nama/nomor di Kawal dihapus – nomor lama tidak
+/// dibiarkan menggantung. Satu-satunya tempat nomor dari Kawal disimpan.
+/// Nomor ini TIDAK PERNAH dianggap terverifikasi (DECISIONS 570): tidak mengisi
+/// `User.waVerifiedAt`, tidak dipakai mengenali penanya bot, tidak memberi hak.
+/// Hanya tampil untuk `kawal.view` + akses lokasi; tidak masuk paparan/ekspor.
+model KontakPengawasKawal {
+  id              String   @id @default(uuid()) @db.Uuid
+  locationId      String   @map("location_id") @db.Uuid
+  /// team_leader | co_team_leader | pengawas_lapangan (`lib/kawal/peran.ts`)
+  peran           String
+  kawalId         Int      @map("kawal_id")
+  kawalUserId     Int?     @map("kawal_user_id")
+  nama            String?
+  /// Format `62…` tanpa `@c.us`.
+  waNumber        String?  @map("wa_number")
+  /// Isi kurung di belakang nama, mis. "K3".
+  keterangan      String?
+  /// Waktu sinkron terakhir yang memuat baris ini.
+  dilihatTerakhir DateTime @map("dilihat_terakhir") @db.Timestamptz
+  /// Snapshot yang memuatnya. Sengaja TANPA foreign key: snapshot append-only
+  /// dan dibersihkan uji dengan TRUNCATE tanpa CASCADE.
+  snapshotId      String?  @map("snapshot_id") @db.Uuid
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, peran])
+  @@map("kontak_pengawas_kawal")
+}
+
+/// KEPUTUSAN ORANG ATAS USULAN PERSONEL DARI KAWAL (DECISIONS 808).
+///
+/// Personel Kawal tidak pernah menimpa penanda tangan MARLIN sendiri: tiap
+/// usulan ditinjau orang lalu diterima/ditolak, dan keputusannya dicatat di
+/// sini. Baris tidak pernah diubah (trigger menolak UPDATE); yang berlaku
+/// keputusan TERBARU per (peran, sasaran, userIdKawal). Penolakan diingat per
+/// orang Kawal: kalau `userIdKawal` berganti (pergantian personel), usulannya
+/// muncul lagi.
+model KawalPersonelKeputusan {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// ppk | wakil_sah | team_leader | co_team_leader | pengawas_lapangan
+  peran       String
+  /// kontrak | lokasi
+  tingkat     String
+  contractId  String?  @map("contract_id") @db.Uuid
+  locationId  String?  @map("location_id") @db.Uuid
+  userIdKawal Int?     @map("user_id_kawal")
+  namaKawal   String   @map("nama_kawal")
+  /// diterima | ditolak
+  keputusan   String
+  /// Nama di MARLIN sebelum keputusan (yang tertimpa bila diterima).
+  namaSebelum String?  @map("nama_sebelum")
+  decidedById String   @map("decided_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  contract Contract? @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([contractId, peran])
+  @@index([locationId, peran])
+  @@map("kawal_personel_keputusan")
 }

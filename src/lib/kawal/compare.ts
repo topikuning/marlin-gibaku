@@ -101,3 +101,22 @@ export function formatSelisihPp(pp: number): string {
   const tanda = pp > 0 ? "+" : pp < 0 ? "−" : "";
   return `${tanda}${Math.abs(pp).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} pp`;
 }
+
+/**
+ * `kurva_kontrak_kumulatif` Kawal sebagai RUJUKAN (DECISIONS 808) – hanya bila
+ * panjangnya sama dengan `max_weeks`. Deret yang lebih pendek/panjang tidak
+ * bisa diletakkan di sumbu minggu tanpa menebak, jadi tidak dipakai dan
+ * sebabnya disebut. Tidak masuk calculation layer. Murni.
+ */
+export function kurvaKontrakRujukan(
+  deret: (number | null)[],
+  maxWeeks: number | null,
+): { pakai: true; deret: (number | null)[]; akhirPct: number | null } | { pakai: false; sebab: string | null } {
+  if (deret.length === 0) return { pakai: false, sebab: null };
+  if (maxWeeks == null || maxWeeks < 1) return { pakai: false, sebab: "jumlah minggu kontrak di Kawal tidak terbaca" };
+  if (deret.length !== maxWeeks) {
+    return { pakai: false, sebab: `panjangnya ${deret.length} minggu, sedangkan masa kontrak di Kawal ${maxWeeks} minggu` };
+  }
+  const akhir = [...deret].reverse().find((v) => v != null) ?? null;
+  return { pakai: true, deret, akhirPct: akhir };
+}

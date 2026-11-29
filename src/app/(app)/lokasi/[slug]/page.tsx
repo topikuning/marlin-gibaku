@@ -32,6 +32,7 @@ import {
   STATUS_SURAT_TONE,
 } from "@/lib/surat/lifecycle";
 import { requireLocationPage } from "./get-location";
+import { kontakPengawasUntukLokasi } from "@/lib/kawal/queries";
 import { LocationStatusForm } from "./status-form";
 import { LocationMasterForm } from "./master-form";
 import { AksesPanel } from "./akses-panel";
@@ -177,6 +178,9 @@ export default async function LokasiRingkasanPage({
   // Penanda tangan lokasi punya pagar sendiri (DECISIONS 419) — Site Manager
   // boleh mengisinya tanpa ikut memegang master lokasi.
   const canSigner = can(user.role, "location.signer");
+  // Kontak WA pengawas dari Kawal (DECISIONS 808): data pribadi – `kawal.view`
+  // + akses lokasi (requireLocationPage di atas). Tidak ada di paparan/ekspor.
+  const kontakPengawas = can(user.role, "kawal.view") ? await kontakPengawasUntukLokasi(location.id) : [];
   const targets = (Object.keys(LOCATION_STATUS_LABEL) as LocationStatus[])
     .filter((s) => canTransitionLocation(location.status, s))
     .map((s): [LocationStatus, string] => [s, LOCATION_STATUS_LABEL[s]]);
@@ -348,6 +352,42 @@ export default async function LokasiRingkasanPage({
               )}
             </CardBody>
           </Card>
+
+          {kontakPengawas.length > 0 ? (
+            <Card>
+              <CardHeader
+                title="Pengawas"
+                subtitle={`Dari Kawal, ${formatTanggal(kontakPengawas[0]!.dilihatTerakhir)}`}
+                action={
+                  <ButtonLink href={`/lokasi/${slug}/kawal`} variant="ghost" size="sm">
+                    Selengkapnya
+                  </ButtonLink>
+                }
+              />
+              <CardBody>
+                <ul className="divide-y divide-border text-sm">
+                  {kontakPengawas.map((c) => (
+                    <li key={c.peran} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
+                      <span className="min-w-0">
+                        <span className="block text-xs text-ink-muted">{c.label}</span>
+                        <span className="text-ink">{c.nama ?? "–"}</span>
+                      </span>
+                      {c.waNumber ? (
+                        <a
+                          href={`https://wa.me/${c.waNumber}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="tabular shrink-0 text-[13px] text-primary"
+                        >
+                          +{c.waNumber}
+                        </a>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </CardBody>
+            </Card>
+          ) : null}
         </div>
       </div>
 

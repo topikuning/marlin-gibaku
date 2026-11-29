@@ -266,7 +266,7 @@ export default async function PenagihanPage({
               packageId={id}
               terminKe={n}
               ulang={berkasDrive.total > 0}
-              folderDrive={berkasDrive.folderDrive}
+              folderDrive={can(user.role, "gdrive.open_folder") ? berkasDrive.folderDrive : null}
               surat={suratTermin}
               bolehBuatSurat={can(user.role, "contract.manage")}
             />

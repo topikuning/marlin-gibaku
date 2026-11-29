@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { namaPenandaTangan } from "./skema-penanda-tangan";
 import { db } from "@/lib/db";
 import { audit, auditIn } from "@/lib/audit";
 import { requestIp, requireCapability, requireLocationAccess } from "@/lib/auth/session";
@@ -699,16 +700,16 @@ const convertSchema = z
     ),
     advancePercent: percentSchema,
     retentionPercent: percentSchema,
-    ppkName: z.string().trim().max(150).optional(),
+    ppkName: namaPenandaTangan.optional(),
     ppkNip: z.string().trim().max(60).optional(),
-    wakilSahName: z.string().trim().max(150).optional(),
+    wakilSahName: namaPenandaTangan.optional(),
     wakilSahNip: z.string().trim().max(60).optional(),
-    supervisorName: z.string().trim().max(150).optional(),
+    supervisorName: namaPenandaTangan.optional(),
     supervisorFirm: z.string().trim().max(200).optional(),
     contractorSignerName: z.string().trim().max(150).optional(),
     contractorSignerTitle: z.string().trim().max(120).optional(),
-    coTeamLeaderName: z.string().trim().max(150).optional(),
-    teamLeaderName: z.string().trim().max(150).optional(),
+    coTeamLeaderName: namaPenandaTangan.optional(),
+    teamLeaderName: namaPenandaTangan.optional(),
     qualitySurveyorName: z.string().trim().max(150).optional(),
     projectManagerName: z.string().trim().max(150).optional(),
     siteManagerName: z.string().trim().max(150).optional(),
@@ -1497,17 +1498,17 @@ export async function ubahModeMingguAction(
 
 const signatoriesSchema = z.object({
   contractId: z.uuid("ID kontrak tidak valid"),
-  ppkName: z.string().trim().max(150).optional(),
+  ppkName: namaPenandaTangan.optional(),
   ppkNip: z.string().trim().max(60).optional(),
-  wakilSahName: z.string().trim().max(150).optional(),
+  wakilSahName: namaPenandaTangan.optional(),
   wakilSahNip: z.string().trim().max(60).optional(),
-  supervisorName: z.string().trim().max(150).optional(),
+  supervisorName: namaPenandaTangan.optional(),
   supervisorFirm: z.string().trim().max(200).optional(),
   contractorSignerName: z.string().trim().max(150).optional(),
   contractorSignerTitle: z.string().trim().max(120).optional(),
   // Personel BANUSA (DECISIONS 662): Koordinator TL, TL, QS, Manajer Proyek, Site Manager.
-  coTeamLeaderName: z.string().trim().max(150).optional(),
-  teamLeaderName: z.string().trim().max(150).optional(),
+  coTeamLeaderName: namaPenandaTangan.optional(),
+  teamLeaderName: namaPenandaTangan.optional(),
   qualitySurveyorName: z.string().trim().max(150).optional(),
   projectManagerName: z.string().trim().max(150).optional(),
   siteManagerName: z.string().trim().max(150).optional(),

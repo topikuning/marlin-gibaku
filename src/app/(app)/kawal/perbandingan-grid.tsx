@@ -21,6 +21,10 @@ export type BarisKawal = {
   tone: BadgeTone;
   minggu: string;
   kontraktor: string;
+  /** Kontrak konsultan pengawas menurut Kawal (DECISIONS 808) – rujukan. */
+  kontrakPengawas: string;
+  /** "Adendum 1, 5 Okt 2026" bila Kawal mencatat adendum; kosong bila tidak. */
+  adendumKawal: string;
 };
 
 function kolom(): ColDef<BarisKawal>[] {
@@ -67,6 +71,14 @@ function kolom(): ColDef<BarisKawal>[] {
       minWidth: 165,
       flex: 1,
       type: "numericColumn",
+    },
+    { field: "kontrakPengawas", headerName: "Kontrak konsultan", minWidth: 190, flex: 1 },
+    {
+      field: "adendumKawal",
+      headerName: "Adendum di Kawal",
+      headerTooltip: "Adendum yang dicatat di Kawal – rujukan, bukan adendum resmi MARLIN",
+      minWidth: 170,
+      flex: 1,
     },
   ];
 }

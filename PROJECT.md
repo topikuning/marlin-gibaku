@@ -102,7 +102,10 @@ Kawal   → KawalSnapshot → KawalLocationSnapshot → KawalSaranaSnapshot (app
            RUJUKAN dari aplikasi pengawas KKP – tidak dibaca calculation layer,
            tidak menggerakkan status/progres/keuangan, DECISIONS 689/690) ·
            KawalLocationMap (lokasi Kawal ↔ Location) · KawalSaranaMap (keputusan orang:
-           sarana Kawal ↔ kategori RAB tingkat 1, DECISIONS 694) · KawalSyncRun
+           sarana Kawal ↔ kategori RAB tingkat 1, DECISIONS 694) · KawalSyncRun ·
+           KawalPersonelKeputusan (usulan personel diterima/ditolak orang – Kawal tidak
+           pernah menimpa penanda tangan sendiri, DECISIONS 808) · KontakPengawasKawal
+           (WA Team Leader/COTL/Pengawas Lapangan, rujukan, satu-satunya tempat nomor Kawal)
 Akses   → User (mustChangePassword, tokenVersion) · Session (DB, revocable) ·
            LoginAttempt (rate limit) · LocationAssignment (scope)
 ```

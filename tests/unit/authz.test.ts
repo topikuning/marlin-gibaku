@@ -77,9 +77,6 @@ describe("authz capability matrix", () => {
       // menambah syarat SUPER ADMIN UTAMA di atas kapabilitas ini.
       "daily_report.reset_location",
       "rab.revision_purge",
-      // Tautan KELUAR ke folder Drive vendor ("Lihat di Drive", DECISIONS 406).
-      // Di seberang tautan itu tidak ada lagi pembatasan lokasi milik MARLIN.
-      "gdrive.open_folder",
       // SEMENTARA (DECISIONS 411): menu Keuangan belum siap dipakai siapa pun
       // selain super_admin. Baris-baris ini yang HARUS dihapus saat dibuka lagi
       // — kalau uji ini tetap hijau padahal capability-nya sudah dikembalikan,
@@ -93,6 +90,20 @@ describe("authz capability matrix", () => {
       if ((HANYA_SUPER_ADMIN as readonly string[]).includes(cap)) continue;
       expect(can("program_director", cap), cap).toBe(true);
     }
+  });
+
+  it("tautan Google Drive: Site Manager ke atas – bukan pelaksana, viewer, Wakil PPK (DECISIONS 809)", () => {
+    // Ketetapan user 2026-11-29: "untuk link google drive (bukan manajemen google
+    // drive) SM ke atas bisa klik". Akses di Drive-nya sendiri urusan Google.
+    for (const role of ["super_admin", "program_director", "regional_manager", "project_manager", "site_manager"] as const) {
+      expect(can(role, "gdrive.open_folder"), role).toBe(true);
+    }
+    for (const role of ["field_supervisor", "exec_viewer", "wakil_ppk"] as const) {
+      expect(can(role, "gdrive.open_folder"), role).toBe(false);
+    }
+    // Pengelolaan folder Drive paket tetap Super Admin (`wa.configure`).
+    expect(can("site_manager", "wa.configure")).toBe(false);
+    expect(can("program_director", "wa.configure")).toBe(false);
   });
 
   it("pindah tanggal laporan: SA, PD, AM, PM – bukan SM, pelaksana, viewer, Wakil PPK (DECISIONS 697)", () => {
