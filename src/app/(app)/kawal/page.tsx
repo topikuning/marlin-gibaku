@@ -4,7 +4,7 @@ import { accessibleLocationIds, requireUser } from "@/lib/auth/session";
 import { requireCapabilityPage } from "@/lib/auth/page-guard";
 import { can } from "@/lib/authz";
 import { db } from "@/lib/db";
-import { formatPct, formatTanggalWaktu } from "@/lib/format";
+import { formatPct, formatTanggal, formatTanggalWaktu } from "@/lib/format";
 import { idLokasiDiarsipkan } from "@/lib/package/lingkup-lokasi";
 import { getLocationsProgress } from "@/lib/progress";
 import {
@@ -27,8 +27,9 @@ export const dynamic = "force-dynamic";
  * dilihat, progres MARLIN saat ini vs progres Kawal dari tarikan terbaru,
  * diurut dari selisih terbesar. Data Kawal = rujukan, bukan angka resmi.
  */
-export default async function KawalPage() {
+export default async function KawalPage({ searchParams }: { searchParams: Promise<{ pengawas?: string }> }) {
   const user = await requireUser();
+  const saringPengawas = (await searchParams).pengawas?.trim() || null;
   requireCapabilityPage(user.role, "kawal.view");
   const scope = await accessibleLocationIds(user);
 
@@ -47,7 +48,16 @@ export default async function KawalPage() {
     ringkasSinkronKawal(),
     getAmbangKawal(),
   ]);
-  const berpasangan = lokasi.filter((l) => kawalPer.has(l.id));
+  const semuaBerpasangan = lokasi.filter((l) => kawalPer.has(l.id));
+  // Kontrak konsultan pengawas menurut Kawal (DECISIONS 808) – pengelompokan rujukan saja.
+  const kontrakPengawas = new Map<string, number>();
+  for (const l of semuaBerpasangan) {
+    const n = kawalPer.get(l.id)!.kontrakPengawas.nomor;
+    if (n) kontrakPengawas.set(n, (kontrakPengawas.get(n) ?? 0) + 1);
+  }
+  const berpasangan = saringPengawas
+    ? semuaBerpasangan.filter((l) => kawalPer.get(l.id)!.kontrakPengawas.nomor === saringPengawas)
+    : semuaBerpasangan;
   const progresPer = await getLocationsProgress(berpasangan.map((l) => l.id));
 
   const rows: BarisKawal[] = berpasangan.map((l) => {
@@ -71,13 +81,17 @@ export default async function KawalPage() {
           ? `ke-${k.weekNo}${k.lastActualWeek != null && k.lastActualWeek !== k.weekNo ? ` · isi s/d ${k.lastActualWeek}` : ""}`
           : "–",
       kontraktor: k.pelaksanaPct != null ? formatPct(k.pelaksanaPct, 2) : "–",
+      kontrakPengawas: k.kontrakPengawas.nomor ?? "–",
+      adendumKawal: k.adendum.ada
+        ? [k.adendum.label, k.adendum.tanggal ? formatTanggal(k.adendum.tanggal) : null].filter(Boolean).join(", ") || "ada"
+        : "",
     };
   });
   rows.sort((a, b) => b.urutSelisih - a.urutSelisih || a.lokasi.localeCompare(b.lokasi));
 
   const kritis = rows.filter((r) => r.tone === "danger").length;
   const tinggi = rows.filter((r) => r.tone === "warning").length;
-  const tanpaPasangan = lokasi.length - berpasangan.length;
+  const tanpaPasangan = lokasi.length - semuaBerpasangan.length;
 
   return (
     <div className="space-y-4">
@@ -102,7 +116,11 @@ export default async function KawalPage() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <KpiCard label="Lokasi berpasangan" value={rows.length} sub={`dari ${lokasi.length} lokasi Anda`} />
+        <KpiCard
+          label="Lokasi berpasangan"
+          value={rows.length}
+          sub={saringPengawas ? `kontrak konsultan ${saringPengawas}` : `dari ${lokasi.length} lokasi Anda`}
+        />
         <KpiCard
           label={`Selisih ≥ ${formatAmbangPp(ambang.kritisPp)}`}
           value={kritis}
@@ -128,6 +146,25 @@ export default async function KawalPage() {
           }
         />
         <CardBody className="space-y-3">
+          {kontrakPengawas.size > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="text-ink-muted">Kontrak konsultan (menurut Kawal):</span>
+              <ButtonLink href="/kawal" variant={saringPengawas ? "secondary" : "primary"}>
+                Semua
+              </ButtonLink>
+              {[...kontrakPengawas.entries()]
+                .sort(([a], [b]) => a.localeCompare(b, "id"))
+                .map(([nomor, n]) => (
+                  <ButtonLink
+                    key={nomor}
+                    href={`/kawal?pengawas=${encodeURIComponent(nomor)}`}
+                    variant={saringPengawas === nomor ? "primary" : "secondary"}
+                  >
+                    {nomor} ({n})
+                  </ButtonLink>
+                ))}
+            </div>
+          ) : null}
           <PerbandinganGrid rows={rows} />
           <p className="text-[13px] text-ink-muted">
             <span className="text-ink">Kawal</span> = progres menurut pengawas KKP.{" "}

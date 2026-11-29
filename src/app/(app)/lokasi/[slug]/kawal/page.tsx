@@ -9,16 +9,19 @@ import { kunciKontrak } from "@/lib/kawal/cocok";
 import {
   bandingkanProgres,
   formatSelisihPp,
+  kurvaKontrakRujukan,
   LABEL_ARAH,
   labelTingkat,
   SARAN_ARAH,
   TONE_TINGKAT,
 } from "@/lib/kawal/compare";
-import { kawalUntukLokasi, ringkasSinkronKawal } from "@/lib/kawal/queries";
+import { PETA_PERAN_KAWAL } from "@/lib/kawal/peran";
+import { kawalUntukLokasi, kontakPengawasUntukLokasi, ringkasSinkronKawal } from "@/lib/kawal/queries";
 import { perSaranaKawal } from "@/lib/kawal/sarana";
 import { LABEL_ASAL, type BarisSarana, type KelompokMarlin } from "@/lib/kawal/sarana-cocok";
 import { getAmbangKawal } from "@/lib/kawal/setelan";
 import { requireLocationPage } from "../get-location";
+import { AksiPengawas } from "./pengawas-client";
 import { FormSarana } from "./sarana-client";
 
 export const metadata: Metadata = { title: "Kawal KNMP" };
@@ -121,11 +124,14 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
   // Pelaksana tidak melihat rupiah (DECISIONS 735).
   const lihatUang = can(user.role, "money.view");
 
-  const [kawalPer, progresPer, sinkron, ambang] = await Promise.all([
+  // Kontak pengawas = data pribadi: halaman ini sudah dijaga `kawal.view` DAN
+  // akses lokasi (requireLocationPage) – syarat DECISIONS 808.
+  const [kawalPer, progresPer, sinkron, ambang, kontak] = await Promise.all([
     kawalUntukLokasi([location.id]),
     getLocationsProgress([location.id]),
     ringkasSinkronKawal(),
     getAmbangKawal(),
+    kontakPengawasUntukLokasi(location.id),
   ]);
   const k = kawalPer.get(location.id);
   const progres = progresPer.get(location.id);
@@ -157,6 +163,18 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
   const kontrak = location.package.contract;
   const kontrakSama = cocok(kunciKontrak(k.noKontrak) || null, kunciKontrak(kontrak?.contractNumber) || null);
   const spmkSama = cocok(kunciTanggal(k.mulai), kunciTanggal(kontrak?.startDate ?? null));
+  const bolehSimpanKontak = can(user.role, "wa.chat");
+  const kurvaKontrak = kurvaKontrakRujukan(k.kurvaKontrakKumulatif, k.maxWeeks);
+  const personel = k.personel;
+  const barisPersonel = personel
+    ? [
+        { label: PETA_PERAN_KAWAL.ppk.label, p: personel.ppk },
+        { label: PETA_PERAN_KAWAL.wakil_sah.label, p: personel.wakilSah },
+        { label: PETA_PERAN_KAWAL.team_leader.label, p: personel.pengawasPusat },
+        { label: PETA_PERAN_KAWAL.co_team_leader.label, p: personel.pengawasWilayah },
+        { label: PETA_PERAN_KAWAL.pengawas_lapangan.label, p: personel.pengawas },
+      ]
+    : [];
   const catatan = [
     { judul: "Kondisi umum", isi: k.remarkKondisiUmum },
     { judul: "Hambatan", isi: k.remarkHambatan },
@@ -297,6 +315,86 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
         </CardBody>
       </Card>
 
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Pengawas"
+            subtitle={
+              kontak.length
+                ? `Dari Kawal, ${formatTanggalWaktu(kontak[0]!.dilihatTerakhir)}. Nomor ini diisi di Kawal dan belum diperiksa MARLIN.`
+                : "Dari Kawal."
+            }
+          />
+          <CardBody>
+            {kontak.length === 0 ? (
+              <p className="text-sm text-ink-muted">
+                {personel ? "Kawal belum mencatat Team Leader, COTL, atau Pengawas Lapangan untuk lokasi ini." : "Muncul setelah sinkron Kawal berikutnya."}
+              </p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {kontak.map((c) => (
+                  <li key={c.peran} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+                    <div>
+                      <p className="text-xs font-medium text-ink-muted">{c.label}</p>
+                      <p className="text-sm text-ink">
+                        {c.nama ?? "–"}
+                        {c.keterangan ? <span className="ml-1.5 text-ink-muted">({c.keterangan})</span> : null}
+                      </p>
+                      <p className="tabular text-[13px] text-ink-muted">{c.waNumber ? `+${c.waNumber}` : "Nomor tidak tercatat di Kawal"}</p>
+                    </div>
+                    {c.waNumber ? (
+                      <AksiPengawas
+                        nama={c.nama}
+                        wa={c.waNumber}
+                        peranLabel={c.label}
+                        lokasiNama={location.name}
+                        bolehSimpan={bolehSimpanKontak}
+                      />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Personel menurut Kawal"
+            subtitle="Rujukan saja. Penanda tangan dokumen MARLIN tidak berubah sampai usulannya diterima."
+            action={
+              bolehAtur && personel ? (
+                <ButtonLink href="/kawal/personel" variant="secondary">
+                  Lihat usulan
+                </ButtonLink>
+              ) : undefined
+            }
+          />
+          <CardBody>
+            {!personel ? (
+              <p className="text-sm text-ink-muted">Muncul setelah sinkron Kawal berikutnya.</p>
+            ) : (
+              <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                {barisPersonel.map(({ label, p }) => (
+                  <div key={label}>
+                    <dt className="text-xs font-medium text-ink-muted">{label}</dt>
+                    <dd className="text-ink">
+                      {p.nama ?? "–"}
+                      {p.keterangan ? <span className="ml-1.5 text-ink-muted">({p.keterangan})</span> : null}
+                    </dd>
+                  </div>
+                ))}
+                <div>
+                  <dt className="text-xs font-medium text-ink-muted">Pengawasan (Kawal)</dt>
+                  <dd className="text-ink">{personel.pengawasanMentah ?? "–"}</dd>
+                </div>
+              </dl>
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader title="Catatan pengawas di Kawal" subtitle="Ditulis pengawas KKP, apa adanya." />
@@ -344,6 +442,38 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
                   <dd className="text-ink">{k.nilaiLokasi != null ? formatRupiahShort(k.nilaiLokasi) : "–"}</dd>
                 </div>
               ) : null}
+              <div>
+                <dt className="text-xs font-medium text-ink-muted">Kontrak konsultan pengawas</dt>
+                <dd className="text-ink">{k.kontrakPengawas.nomor ?? "–"}</dd>
+              </div>
+              {lihatUang ? (
+                <div>
+                  <dt className="text-xs font-medium text-ink-muted">Nilai kontrak pengawas di Kawal</dt>
+                  <dd className="text-ink">
+                    {k.kontrakPengawas.nilai != null ? formatRupiahShort(k.kontrakPengawas.nilai) : "–"}
+                  </dd>
+                </div>
+              ) : null}
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-medium text-ink-muted">Kurva kontrak di Kawal</dt>
+                <dd className="text-ink">
+                  {kurvaKontrak.pakai
+                    ? `${k.maxWeeks} minggu, rencana akhir ${kurvaKontrak.akhirPct != null ? formatPct(kurvaKontrak.akhirPct, 2) : "–"}. Rujukan saja – kurva-S MARLIN tetap dari baseline lokasi ini.`
+                    : kurvaKontrak.sebab
+                      ? `Tidak dipakai: ${kurvaKontrak.sebab}.`
+                      : "Tidak dikirim Kawal."}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-medium text-ink-muted">Adendum</dt>
+                <dd className="text-ink">
+                  {k.adendum.ada === null
+                    ? "Muncul setelah sinkron Kawal berikutnya."
+                    : k.adendum.ada
+                      ? `Kawal mencatat adendum: ${[k.adendum.label, k.adendum.tanggal ? formatTanggal(k.adendum.tanggal) : null].filter(Boolean).join(", ") || "tanpa keterangan"}`
+                      : "Kawal tidak mencatat adendum."}
+                </dd>
+              </div>
             </dl>
           </CardBody>
         </Card>

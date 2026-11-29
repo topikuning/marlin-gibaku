@@ -1,6 +1,9 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { cocokkanLokasi, LABEL_BASIS, type BasisOtomatis, type Kandidat } from "./cocok";
+import type { PersonelKawal } from "./parser";
+import { PERAN_PENGAWAS, PETA_PERAN_KAWAL, type PeranPengawas } from "./peran";
+import { personelDariSnapshot } from "./personel-data";
 import type { SaranaKawalTampil } from "./sarana-cocok";
 import { lokasiUntukCocok } from "./sinkron";
 
@@ -245,7 +248,23 @@ export type KawalLokasiTerbaru = {
   remarkHambatan: string | null;
   remarkSaranInstruksi: string | null;
   sarana: SaranaKawalTampil[];
+  /** Null = snapshot sebelum DECISIONS 808 (personel belum diambil). Tanpa nomor WA. */
+  personel: PersonelKawal | null;
+  /** Kontrak KONSULTAN pengawas menurut Kawal – rujukan. */
+  kontrakPengawas: { nomor: string | null; nilai: bigint | null };
+  /** `ada` null = snapshot sebelum 808. */
+  adendum: { ada: boolean | null; label: string | null; tanggal: Date | null };
+  /** `kurva_kontrak_kumulatif` – rujukan, tidak masuk calculation layer. */
+  kurvaKontrakKumulatif: (number | null)[];
+  kurvaRencanaKumulatif: (number | null)[];
 };
+
+/** Deret kurva dari Json snapshot; selain angka → null, kunci tak ada → []. */
+function deretKurva(kurva: unknown, kunci: string): (number | null)[] {
+  const k = (kurva ?? {}) as Record<string, unknown>;
+  const v = k[kunci];
+  return Array.isArray(v) ? v.map((x) => (typeof x === "number" && Number.isFinite(x) ? x : null)) : [];
+}
 
 const angkaAtauNull = (v: { toString(): string } | null) => (v == null ? null : Number(v.toString()));
 
@@ -286,6 +305,12 @@ export async function kawalUntukLokasi(locationIds: string[]): Promise<Map<strin
       remarkKondisiUmum: true,
       remarkHambatan: true,
       remarkSaranInstruksi: true,
+      kurva: true,
+      noKontrakPengawas: true,
+      nilaiKontrakPengawas: true,
+      labelAdendum: true,
+      tglAdendum: true,
+      ...PILIH_PERSONEL_SNAPSHOT,
       snapshot: { select: { capturedAt: true } },
       sarana: {
         select: { nama: true, jenis: true, bobot: true, progresPct: true, kawalItemId: true },
@@ -318,6 +343,11 @@ export async function kawalUntukLokasi(locationIds: string[]): Promise<Map<strin
       remarkKondisiUmum: b.remarkKondisiUmum,
       remarkHambatan: b.remarkHambatan,
       remarkSaranInstruksi: b.remarkSaranInstruksi,
+      personel: personelDariSnapshot(b),
+      kontrakPengawas: { nomor: b.noKontrakPengawas, nilai: b.nilaiKontrakPengawas },
+      adendum: { ada: b.adaAdendum, label: b.labelAdendum, tanggal: b.tglAdendum },
+      kurvaKontrakKumulatif: deretKurva(b.kurva, "kontrakKumulatif"),
+      kurvaRencanaKumulatif: deretKurva(b.kurva, "rencanaKumulatif"),
       sarana: b.sarana.map((s) => ({
         kawalItemId: s.kawalItemId,
         nama: s.nama,
@@ -328,6 +358,59 @@ export async function kawalUntukLokasi(locationIds: string[]): Promise<Map<strin
     });
   }
   return hasil;
+}
+
+/** Kolom personel snapshot – sama dengan yang dibaca `personelDariSnapshot`. */
+const PILIH_PERSONEL_SNAPSHOT = {
+  adaAdendum: true,
+  ppkUserId: true,
+  ppkNama: true,
+  ppkJabatan: true,
+  wakilSahUserId: true,
+  wakilSahNama: true,
+  wakilSahKeterangan: true,
+  pengawasPusatUserId: true,
+  pengawasPusatNama: true,
+  pengawasPusatKeterangan: true,
+  pengawasWilayahUserId: true,
+  pengawasWilayahNama: true,
+  pengawasWilayahKeterangan: true,
+  pengawasUserId: true,
+  pengawasNama: true,
+  pengawasKeterangan: true,
+  picWilayahUserId: true,
+  picWilayahNama: true,
+  picWilayahLabel: true,
+  direkturUserId: true,
+  direkturNama: true,
+  pengawasanMentah: true,
+} as const;
+
+export type KontakPengawasTampil = {
+  peran: PeranPengawas;
+  label: string;
+  nama: string | null;
+  keterangan: string | null;
+  /** `62…` – untuk tautan wa.me dan jalur kontak yang sudah ada. */
+  waNumber: string | null;
+  dilihatTerakhir: Date;
+};
+
+/**
+ * Kontak WA pengawas (TL, COTL, Pengawas Lapangan) menurut Kawal untuk SATU
+ * lokasi (DECISIONS 808). Data pribadi: pemanggil WAJIB sudah memastikan
+ * `kawal.view` DAN akses lokasi itu. Tidak dipakai paparan publik atau ekspor.
+ */
+export async function kontakPengawasUntukLokasi(locationId: string): Promise<KontakPengawasTampil[]> {
+  const rows = await db.kontakPengawasKawal.findMany({
+    where: { locationId },
+    select: { peran: true, nama: true, keterangan: true, waNumber: true, dilihatTerakhir: true },
+  });
+  const urut = new Map<string, number>(PERAN_PENGAWAS.map((p, i) => [p, i]));
+  return rows
+    .filter((r): r is typeof r & { peran: PeranPengawas } => urut.has(r.peran))
+    .sort((a, b) => urut.get(a.peran)! - urut.get(b.peran)!)
+    .map((r) => ({ ...r, label: PETA_PERAN_KAWAL[r.peran].label }));
 }
 
 /**

@@ -181,3 +181,23 @@ describe("hubungan antar angka Kawal", () => {
     expect(cekHubunganAngka("<html>")).toEqual({ baris: 0, hubungan: [], kurvaTanpaPadanan: [] });
   });
 });
+
+describe("field personel & kontrak dipakai-opsional (DECISIONS 808)", () => {
+  it("dilaporkan terpisah dari field wajib: yang hilang disebut namanya, tanpa nilai", async () => {
+    const { FIELD_OPSIONAL_DIPAKAI } = await import("@/lib/kawal/bentuk");
+    const { barisKawal2911, TERLARANG, WA_PENGAWAS } = await import("../fixtures/kawal-2026-11-29");
+    expect(FIELD_OPSIONAL_DIPAKAI).toEqual(expect.arrayContaining(["ppk", "ppk_user_id", "pengawas_pusat", "pengawasan", "no_kontrak_pengawas", "has_adendum", "kurva_kontrak_kumulatif"]));
+    // Nomor HP tidak didaftar sebagai "dipakai" – daftar putihnya ada di parser.
+    expect(FIELD_OPSIONAL_DIPAKAI.some((f) => /no_hp|_hp$|nomor/.test(f))).toBe(false);
+
+    const baru = petakanBentuk(responsKawal([barisKawal2911({ id: 1 }), barisKawal2911({ id: 2 })]));
+    expect(baru.opsionalHilang).toEqual([]);
+    const keluar = JSON.stringify(baru);
+    for (const v of [...Object.values(TERLARANG), ...Object.values(WA_PENGAWAS), "Umar Contoh"]) expect(keluar, v).not.toContain(v);
+    expect(baru.field.find((f) => f.nama === "ppk_user_id")?.diisi).toBe(2);
+
+    const lama = petakanBentuk(responsKawal([barisKawal({ id: 1 })]));
+    expect(lama.opsionalHilang).toEqual(expect.arrayContaining(["ppk_user_id", "pengawas_pusat", "has_adendum"]));
+    expect(lama.dipakaiHilang).toEqual([]);
+  });
+});

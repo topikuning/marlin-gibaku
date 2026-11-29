@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { requireCapability, requireLocationAccess } from "@/lib/auth/session";
+import { namaPenandaTangan } from "@/lib/package/skema-penanda-tangan";
 
 /**
  * PENIMPAAN PELAKSANA LAPANGAN DI SATU LOKASI (DECISIONS 402/404).
@@ -31,13 +32,13 @@ const skema = z.object({
   nama: z.string().trim().max(150).optional(),
   jabatan: z.string().trim().max(120).optional(),
   // Konsultan Pengawas lokasi ini (DECISIONS 409) – satu formulir, dua pihak.
-  pengawasNama: z.string().trim().max(150).optional(),
+  pengawasNama: namaPenandaTangan.optional(),
   pengawasFirma: z.string().trim().max(150).optional(),
   // Wakil Sah lokasi ini (2026-08-24) – pihak ketiga di formulir yang sama.
-  wakilSahNama: z.string().trim().max(150).optional(),
+  wakilSahNama: namaPenandaTangan.optional(),
   wakilSahNip: z.string().trim().max(60).optional(),
   // Koordinator Team Leader lokasi ini (BANUSA, DECISIONS 662).
-  koordinatorTlNama: z.string().trim().max(150).optional(),
+  koordinatorTlNama: namaPenandaTangan.optional(),
 });
 
 const BERKAS_MAKS = 2 * 1024 * 1024;

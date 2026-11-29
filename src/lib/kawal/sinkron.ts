@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { cocokkanLokasi, type Keputusan, type LokasiCocok } from "./cocok";
 import { ambilLokasiKawal } from "./klien";
 import { parseResponsKawal, type BarisKawal } from "./parser";
+import { PERAN_PENGAWAS, PETA_PERAN_KAWAL } from "./peran";
 import { getAkunKawal } from "./setelan";
 
 /**
@@ -36,10 +37,18 @@ function tanggalDb(s: string | null): Date | null {
   return s ? new Date(`${s}T00:00:00.000Z`) : null;
 }
 
-/** sha256 isi yang akan disimpan, urut id Kawal – urutan respons tidak mengubahnya. */
+/**
+ * sha256 isi yang akan disimpan, urut id Kawal – urutan respons tidak
+ * mengubahnya. Nomor WA (`wa`) TIDAK ikut: nomor tidak disimpan di snapshot
+ * (DECISIONS 808), jadi nomor yang berganti tidak membuat snapshot baru yang
+ * isinya sama – kontaknya tetap diperbarui tiap putaran berhasil.
+ *
+ * Sejak 808 isinya bertambah (personel, kontrak pengawas, adendum), jadi
+ * putaran pertama setelah rilis selalu membuat snapshot baru. Itu benar.
+ */
 export function hashIsi(baris: BarisKawal[]): string {
   const urut = [...baris].sort((a, b) => a.kawalId - b.kawalId);
-  const json = JSON.stringify(urut, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+  const json = JSON.stringify(urut, (k, v) => (k === "wa" ? undefined : typeof v === "bigint" ? v.toString() : v));
   return createHash("sha256").update(json).digest("hex");
 }
 
@@ -82,8 +91,65 @@ function dataLokasi(b: BarisKawal) {
     remarkKondisiUmum: b.remarkKondisiUmum,
     remarkHambatan: b.remarkHambatan,
     remarkSaranInstruksi: b.remarkSaranInstruksi,
+    // Personel (DECISIONS 808) – TANPA nomor WA; nomor hanya di KontakPengawasKawal.
+    ppkUserId: b.personel.ppk.userId,
+    ppkNama: b.personel.ppk.nama,
+    ppkJabatan: b.personel.ppk.keterangan,
+    wakilSahUserId: b.personel.wakilSah.userId,
+    wakilSahNama: b.personel.wakilSah.nama,
+    wakilSahKeterangan: b.personel.wakilSah.keterangan,
+    pengawasPusatUserId: b.personel.pengawasPusat.userId,
+    pengawasPusatNama: b.personel.pengawasPusat.nama,
+    pengawasPusatKeterangan: b.personel.pengawasPusat.keterangan,
+    pengawasWilayahUserId: b.personel.pengawasWilayah.userId,
+    pengawasWilayahNama: b.personel.pengawasWilayah.nama,
+    pengawasWilayahKeterangan: b.personel.pengawasWilayah.keterangan,
+    pengawasUserId: b.personel.pengawas.userId,
+    pengawasNama: b.personel.pengawas.nama,
+    pengawasKeterangan: b.personel.pengawas.keterangan,
+    picWilayahUserId: b.personel.picWilayah.userId,
+    picWilayahNama: b.personel.picWilayah.nama,
+    picWilayahLabel: b.personel.picWilayah.label,
+    direkturUserId: b.personel.direktur.userId,
+    direkturNama: b.personel.direktur.nama,
+    pengawasanMentah: b.personel.pengawasanMentah,
+    noKontrakPengawas: b.kontrakPengawas.nomor,
+    nilaiKontrakPengawas: b.kontrakPengawas.nilai,
+    adaAdendum: b.adendum.ada,
+    labelAdendum: b.adendum.label,
+    tglAdendum: tanggalDb(b.adendum.tanggal),
     sarana: { createMany: { data: b.sarana } },
   };
+}
+
+/**
+ * Baris kontak WA pengawas untuk lokasi yang berpasangan (DECISIONS 808).
+ * Peran tanpa nama DAN tanpa nomor di Kawal tidak punya baris. Murni.
+ */
+export function kontakPengawasDari(
+  pasangan: { locationId: string; baris: BarisKawal }[],
+  snapshotId: string | null,
+  now: Date,
+) {
+  return pasangan.flatMap(({ locationId, baris }) =>
+    PERAN_PENGAWAS.flatMap((peran) => {
+      const p = baris.personel[PETA_PERAN_KAWAL[peran].kunci];
+      if (!p.nama && !p.wa) return [];
+      return [
+        {
+          locationId,
+          peran,
+          kawalId: baris.kawalId,
+          kawalUserId: p.userId,
+          nama: p.nama,
+          waNumber: p.wa,
+          keterangan: p.keterangan,
+          dilihatTerakhir: now,
+          snapshotId,
+        },
+      ];
+    }),
+  );
 }
 
 /** Lokasi MARLIN dalam bentuk yang dibaca pencocok. */
@@ -180,7 +246,7 @@ export async function sinkronKawal(opsi: {
 
     const terakhir = await db.kawalSnapshot.findFirst({
       orderBy: { capturedAt: "desc" },
-      select: { contentHash: true },
+      select: { id: true, contentHash: true },
     });
     const berubah = terakhir?.contentHash !== hash;
 
@@ -199,14 +265,26 @@ export async function sinkronKawal(opsi: {
             })),
           });
         }
-        if (!berubah) return null;
-        const snap = await tx.kawalSnapshot.create({
-          data: { capturedAt: now, rowCount: parse.baris.length, storedCount: barisDisimpan.length, contentHash: hash },
-        });
-        for (const b of barisDisimpan) {
-          await tx.kawalLocationSnapshot.create({ data: { snapshotId: snap.id, ...dataLokasi(b) } });
+        let snapId: string | null = null;
+        if (berubah) {
+          const snap = await tx.kawalSnapshot.create({
+            data: { capturedAt: now, rowCount: parse.baris.length, storedCount: barisDisimpan.length, contentHash: hash },
+          });
+          for (const b of barisDisimpan) {
+            await tx.kawalLocationSnapshot.create({ data: { snapshotId: snap.id, ...dataLokasi(b) } });
+          }
+          snapId = snap.id;
         }
-        return snap.id;
+        // Kontak WA pengawas = RUJUKAN, diganti seluruhnya tiap putaran berhasil
+        // – juga saat isi snapshot tidak berubah. Yang hilang dari Kawal ikut
+        // hilang di sini; nomor lama tidak dibiarkan menggantung (DECISIONS 808).
+        const pasangan = keputusan.flatMap((k) =>
+          k.jenis === "berpasangan" ? [{ locationId: k.locationId, baris: perId.get(k.kawalId)! }] : [],
+        );
+        await tx.kontakPengawasKawal.deleteMany({});
+        const kontak = kontakPengawasDari(pasangan, snapId ?? terakhir?.id ?? null, now);
+        if (kontak.length) await tx.kontakPengawasKawal.createMany({ data: kontak });
+        return snapId;
       },
       { timeout: 60_000 },
     );

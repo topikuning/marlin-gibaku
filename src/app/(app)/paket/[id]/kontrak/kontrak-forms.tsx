@@ -204,11 +204,22 @@ const PLACEHOLDER_PERSONEL: Record<MedanNamaPersonel, string> = {
   siteManagerName: "mis. Fajar Nugroho",
 };
 
-function IsianPersonel({ pihak, v }: { pihak: "konsultan" | "penyedia"; v?: Signatories }) {
+/**
+ * Nama menurut Kawal yang BERBEDA dari MARLIN (DECISIONS 808) – hanya tanda.
+ * Isiannya tidak pernah diisi otomatis; menerimanya lewat halaman usulan.
+ */
+export type BedaKawal = { ppk?: string | null; teamLeader?: string | null };
+
+function TandaKawal({ nama }: { nama?: string | null }) {
+  return nama ? <p className="mt-1 text-xs text-warning">Menurut Kawal: {nama}</p> : null;
+}
+
+function IsianPersonel({ pihak, v, kawal }: { pihak: "konsultan" | "penyedia"; v?: Signatories; kawal?: BedaKawal }) {
   return PERSONEL_KONTRAK.filter((p) => p.pihak === pihak).map((p) => (
     <div key={p.nama}>
       <Label htmlFor={`sg-${p.nama}`}>{p.jabatan}</Label>
       <Input id={`sg-${p.nama}`} name={p.nama} defaultValue={v?.[p.nama] ?? ""} placeholder={PLACEHOLDER_PERSONEL[p.nama]} />
+      {p.nama === "teamLeaderName" ? <TandaKawal nama={kawal?.teamLeader} /> : null}
     </div>
   ));
 }
@@ -220,7 +231,7 @@ function IsianPersonel({ pihak, v }: { pihak: "konsultan" | "penyedia"; v?: Sign
  * orang KKP-nya, siapa orang pengawasnya", lalu tabel di bawahnya menjawab
  * siapa meneken apa (BANUSA, DECISIONS 662).
  */
-function SignatoryFields({ v }: { v?: Signatories }) {
+function SignatoryFields({ v, kawal }: { v?: Signatories; kawal?: BedaKawal }) {
   return (
     <div className="space-y-5">
       <fieldset className="grid gap-4 sm:grid-cols-2">
@@ -228,6 +239,7 @@ function SignatoryFields({ v }: { v?: Signatories }) {
         <div>
           <Label htmlFor="sg-ppk">Nama PPK</Label>
           <Input id="sg-ppk" name="ppkName" defaultValue={v?.ppkName ?? ""} placeholder="mis. Ir. Budi Santoso" />
+          <TandaKawal nama={kawal?.ppk} />
         </div>
         <div>
           <Label htmlFor="sg-ppk-nip">NIP PPK</Label>
@@ -253,7 +265,7 @@ function SignatoryFields({ v }: { v?: Signatories }) {
           <Label htmlFor="sg-sup">Pengawas Lapangan</Label>
           <Input id="sg-sup" name="supervisorName" defaultValue={v?.supervisorName ?? ""} placeholder="mis. Agus Prasetyo" />
         </div>
-        <IsianPersonel pihak="konsultan" v={v} />
+        <IsianPersonel pihak="konsultan" v={v} kawal={kawal} />
       </fieldset>
 
       <fieldset className="grid gap-4 sm:grid-cols-2">
@@ -547,9 +559,11 @@ export function WeekModeForm({
 export function SignatoriesForm({
   contractId,
   value,
+  kawal,
 }: {
   contractId: string;
   value: Signatories;
+  kawal?: BedaKawal;
 }) {
   const [state, action, pending] = useAksi<PackageActionState>(
     updateContractSignatories,
@@ -561,7 +575,7 @@ export function SignatoriesForm({
       {state?.error ? <Banner tone="error" title={state.error} /> : null}
       {state?.success ? <Banner tone="success" title={state.success} /> : null}
       <input type="hidden" name="contractId" value={contractId} />
-      <SignatoryFields v={value} />
+      <SignatoryFields v={value} kawal={kawal} />
       <p className="text-xs text-ink-muted">
         Kosongkan isian untuk menghapus nama dari bagian tanda tangan.
       </p>

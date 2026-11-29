@@ -53,6 +53,37 @@ export const FIELD_DIPAKAI = [
   "sarpras",
 ] as const;
 
+/**
+ * Field yang dipakai sinkron TETAPI boleh hilang (DECISIONS 808): personel,
+ * kontrak pengawas, adendum. Hilangnya tidak menggagalkan tarikan; disebut
+ * terpisah supaya terbaca bedanya. Nomor HP sengaja tidak didaftar di sini –
+ * daftar putih tiga nomor pengawas ada di `peran.ts`.
+ */
+export const FIELD_OPSIONAL_DIPAKAI = [
+  "ppk",
+  "ppk_user_id",
+  "wakil_sah",
+  "wakil_sah_user_id",
+  "pengawas_pusat",
+  "pengawas_pusat_user_id",
+  "pengawas_wilayah",
+  "pengawas_wilayah_user_id",
+  "nama_pengawas",
+  "pengawas_user_id",
+  "pengawasan",
+  "pic_wilayah",
+  "pic_wilayah_label",
+  "direktur_nama",
+  "direktur_user_id",
+  "no_kontrak_pengawas",
+  "nilai_kontrak_pengawas",
+  "has_adendum",
+  "latest_adendum_label",
+  "adendum_date_penyedia",
+  "kurva_kontrak_kumulatif",
+  "last_pelaksana_m",
+] as const;
+
 /** Field kurva mingguan (`kurva_*_mingguan`) ikut dipakai, namanya belum pasti. */
 export const POLA_KURVA_MINGGUAN = /^kurva_.+_mingguan$/;
 
@@ -71,6 +102,8 @@ export type BentukData = {
   /** Isi array-objek (mis. `sarpras`), per nama field induk. */
   anak: Record<string, BentukField[]>;
   dipakaiHilang: string[];
+  /** Field opsional (personel/kontrak/adendum) yang tidak ada – sinkron tetap jalan. */
+  opsionalHilang: string[];
   kurvaMingguan: string[];
   kandidatRelatif: string[];
 };
@@ -152,6 +185,7 @@ export function petakanBentuk(body: unknown): BentukData {
     field,
     anak,
     dipakaiHilang: FIELD_DIPAKAI.filter((n) => !ada.has(n)),
+    opsionalHilang: FIELD_OPSIONAL_DIPAKAI.filter((n) => !ada.has(n)),
     kurvaMingguan: field.map((f) => f.nama).filter((n) => POLA_KURVA_MINGGUAN.test(n)),
     kandidatRelatif: field.map((f) => f.nama).filter((n) => POLA_RELATIF.test(n)),
   };

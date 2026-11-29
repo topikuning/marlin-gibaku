@@ -3,13 +3,14 @@ import { accessibleLocationIds, type SessionUser } from "@/lib/auth/session";
 import { locationScopeWhere, packageScopeWhere } from "@/lib/auth/scope";
 import { can } from "@/lib/authz";
 import { db } from "@/lib/db";
-import { jakartaDateKey, jakartaToday } from "@/lib/format";
+import { formatTanggal, jakartaDateKey, jakartaToday } from "@/lib/format";
 import { kawalUntukLokasi } from "@/lib/kawal/queries";
 import { getAmbangKawal } from "@/lib/kawal/setelan";
 import { COUNTED_REPORT_STATUSES, OPEN_FINDING_STATUSES } from "@/lib/lifecycle";
 import { getLocationsProgress } from "@/lib/progress";
 import {
   AMBANG,
+  evaluasiEwsAdendumKawal,
   evaluasiEwsKawal,
   evaluasiEwsLokasi,
   evaluasiEwsLuarRab,
@@ -51,6 +52,7 @@ export async function bangunEws(user: SessionUser): Promise<EwsWarning[]> {
       package: {
         select: {
           id: true,
+          name: true,
           contract: {
             select: {
               startDate: true,
@@ -208,6 +210,28 @@ export async function bangunEws(user: SessionUser): Promise<EwsWarning[]> {
           mingguIsiKawal: k.lastActualWeek,
           ambang: ambangKawal,
         }),
+      );
+    }
+  }
+
+  /* Adendum yang dicatat Kawal tapi belum ada di MARLIN (DECISIONS 808) – informasi. */
+  if (kawalPer) {
+    const perPaket = new Map<string, { nama: string; adendumMarlin: number; kawal: { lokasi: string; keterangan: string | null }[] }>();
+    for (const loc of locations) {
+      const k = kawalPer.get(loc.id);
+      if (!k?.adendum.ada || !loc.package.contract) continue;
+      const g = perPaket.get(loc.package.id) ?? {
+        nama: loc.package.name,
+        adendumMarlin: loc.package.contract.amendments.length,
+        kawal: [],
+      };
+      const ket = [k.adendum.label, k.adendum.tanggal ? formatTanggal(k.adendum.tanggal) : null].filter(Boolean).join(", ");
+      g.kawal.push({ lokasi: loc.name, keterangan: ket || null });
+      perPaket.set(loc.package.id, g);
+    }
+    for (const [packageId, g] of perPaket) {
+      warnings.push(
+        ...evaluasiEwsAdendumKawal({ packageId, packageName: g.nama, adendumKawal: g.kawal, adendumMarlin: g.adendumMarlin }),
       );
     }
   }

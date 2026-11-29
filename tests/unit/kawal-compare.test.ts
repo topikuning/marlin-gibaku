@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ambangSah, bandingkanProgres, formatSelisihPp, labelTingkat } from "@/lib/kawal/compare";
+import { ambangSah, bandingkanProgres, formatSelisihPp, kurvaKontrakRujukan, labelTingkat } from "@/lib/kawal/compare";
 
 /**
  * SELISIH PROGRES MARLIN vs KAWAL (DECISIONS 691): MARLIN − Kawal, arah selalu
@@ -56,5 +56,18 @@ describe("bandingkan progres MARLIN vs Kawal", () => {
     expect(ambangSah({ tinggiPp: 12, kritisPp: 10 })).toBe(false);
     expect(ambangSah({ tinggiPp: 5, kritisPp: 101 })).toBe(false);
     expect(ambangSah({ tinggiPp: Number.NaN, kritisPp: 10 })).toBe(false);
+  });
+});
+
+describe("kurvaKontrakRujukan (DECISIONS 808)", () => {
+  it("dipakai hanya bila panjangnya = max_weeks", () => {
+    expect(kurvaKontrakRujukan([0, 10, 50, 100], 4)).toEqual({ pakai: true, deret: [0, 10, 50, 100], akhirPct: 100 });
+    expect(kurvaKontrakRujukan([0, 10, null], 3)).toMatchObject({ pakai: true, akhirPct: 10 });
+    const beda = kurvaKontrakRujukan([0, 10, 50], 4);
+    expect(beda).toEqual({ pakai: false, sebab: "panjangnya 3 minggu, sedangkan masa kontrak di Kawal 4 minggu" });
+    expect(kurvaKontrakRujukan([0, 10], null)).toMatchObject({ pakai: false });
+  });
+  it("kosong = tidak ada, tanpa sebab (bukan 0)", () => {
+    expect(kurvaKontrakRujukan([], 21)).toEqual({ pakai: false, sebab: null });
   });
 });

@@ -353,6 +353,42 @@ export function evaluasiEwsKawal(f: EwsKawalFacts): EwsWarning[] {
   ];
 }
 
+/* ── Adendum yang dicatat Kawal tapi belum ada di MARLIN (DECISIONS 808) ─────
+   INFORMASI, bukan blokir: Kawal = rujukan. Yang ditunjuk hanya paket yang
+   tidak punya satu pun adendum di MARLIN padahal Kawal mencatat adendum di
+   salah satu lokasinya. */
+
+export type EwsAdendumKawalFacts = {
+  packageId: string;
+  packageName: string;
+  /** Lokasi berpasangan yang di Kawal `has_adendum` benar – keterangan sudah disusun pemanggil. */
+  adendumKawal: { lokasi: string; keterangan: string | null }[];
+  /** Jumlah `ContractAmendment` paket ini di MARLIN. */
+  adendumMarlin: number;
+};
+
+export function evaluasiEwsAdendumKawal(f: EwsAdendumKawalFacts): EwsWarning[] {
+  if (f.adendumMarlin > 0 || f.adendumKawal.length === 0) return [];
+  const contoh = f.adendumKawal.find((a) => a.keterangan)?.keterangan;
+  const lokasi =
+    f.adendumKawal.length === 1 ? `lokasi ${f.adendumKawal[0]!.lokasi}` : `${f.adendumKawal.length} lokasi`;
+  return [
+    {
+      ruleId: "adendum_kawal",
+      packageId: f.packageId,
+      kategori: "kontrak",
+      severity: "sedang",
+      objek: f.packageName,
+      alasan:
+        `Kawal mencatat adendum${contoh ? ` (${contoh})` : ""} di ${lokasi}, ` +
+        `tetapi MARLIN belum punya adendum untuk paket ini.`,
+      tindakan:
+        "Informasi saja. Bila adendumnya memang sudah terbit, catat di Kontrak › Adendum. Data Kawal rujukan, bukan dasar resmi.",
+      href: `/paket/${f.packageId}/kontrak`,
+    },
+  ];
+}
+
 /* ── Usulan dari WhatsApp yang belum diputus (DECISIONS 707) ────────────────
    Volume & foto kiriman WA tidak masuk laporan sebelum ada yang menekan
    Masukkan. Usulan yang didiamkan = laporan yang tertahan, jadi ia harus

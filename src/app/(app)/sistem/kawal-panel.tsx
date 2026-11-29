@@ -155,6 +155,14 @@ function LaporanUji({ laporan }: { laporan: LaporanUjiKawal }) {
           ) : bentuk.jumlahBaris != null ? (
             <p className="text-success">Semua field yang akan dipakai sinkron ada.</p>
           ) : null}
+          {bentuk.jumlahBaris != null ? (
+            <p className="text-ink-muted">
+              Personel, kontrak pengawas, dan adendum:{" "}
+              {bentuk.opsionalHilang.length
+                ? `${bentuk.opsionalHilang.length} field tidak ada (${bentuk.opsionalHilang.join(", ")}) – dianggap kosong, sinkron progres tetap jalan.`
+                : "semua field ada."}
+            </p>
+          ) : null}
           <p className="text-ink-muted">
             Kurva mingguan: {bentuk.kurvaMingguan.length ? bentuk.kurvaMingguan.join(", ") : "tidak ada"} · Calon jalur
             Relatif: {bentuk.kandidatRelatif.length ? bentuk.kandidatRelatif.join(", ") : "tidak ditemukan"}

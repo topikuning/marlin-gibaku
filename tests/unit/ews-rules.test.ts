@@ -2,6 +2,7 @@
 // tindakan, dan deep-link; pagar minggu-0 (DECISIONS 202/340) dihormati.
 import { describe, expect, it } from "vitest";
 import {
+  evaluasiEwsAdendumKawal,
   AMBANG,
   evaluasiEwsKawal,
   evaluasiEwsLokasi,
@@ -315,5 +316,34 @@ describe("EWS pekerjaan di luar RAB yang menggantung (DECISIONS 738)", () => {
     expect(w.alasan).toContain("tertua 20 hari");
     expect(w.alasan).toContain("Total yang menunggu 5");
     expect(`${w.alasan} ${w.tindakan}`).not.toContain(String.fromCharCode(0x2014));
+  });
+});
+
+/* Adendum dicatat Kawal, belum ada di MARLIN (DECISIONS 808) – informasi saja. */
+describe("EWS adendum_kawal", () => {
+  const dasar = {
+    packageId: "p1",
+    packageName: "Paket Uji",
+    adendumKawal: [{ lokasi: "Bajo", keterangan: "Adendum 1, 5 Okt 2026" }],
+    adendumMarlin: 0,
+  };
+
+  it("Kawal mencatat adendum, MARLIN belum → satu informasi tingkat paket, bukan blokir", () => {
+    const w = evaluasiEwsAdendumKawal(dasar);
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatchObject({ ruleId: "adendum_kawal", packageId: "p1", kategori: "kontrak", severity: "sedang", href: "/paket/p1/kontrak" });
+    expect(w[0]!.alasan).toContain("Adendum 1, 5 Okt 2026");
+    expect(w[0]!.alasan).toContain("lokasi Bajo");
+    expect(w[0]!.tindakan).toContain("Informasi saja");
+  });
+
+  it("MARLIN sudah punya adendum, atau Kawal tidak mencatat → diam", () => {
+    expect(evaluasiEwsAdendumKawal({ ...dasar, adendumMarlin: 1 })).toEqual([]);
+    expect(evaluasiEwsAdendumKawal({ ...dasar, adendumKawal: [] })).toEqual([]);
+  });
+
+  it("beberapa lokasi disebut jumlahnya", () => {
+    const w = evaluasiEwsAdendumKawal({ ...dasar, adendumKawal: [...dasar.adendumKawal, { lokasi: "Ketapang", keterangan: null }] });
+    expect(w[0]!.alasan).toContain("di 2 lokasi");
   });
 });

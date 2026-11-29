@@ -5,11 +5,17 @@
  *
  * Field pribadi ikut dimasukkan dengan nilai penanda (`RAHASIA_*`) supaya uji
  * bisa membuktikan nilainya tidak pernah tersimpan.
+ *
+ * Sejak DECISIONS 808 (keputusan user 2026-11-29) nama personel, `*_user_id`,
+ * dan nomor WA TIGA peran pengawas memang diambil; nilainya di sini
+ * `PERSONEL_LAMA`, bukan `RAHASIA`.
  */
+
+export const PERSONEL_LAMA = { nama: "Nama Personel Contoh", waPengawas: "081277770003" } as const;
 
 export const RAHASIA = {
   hp: "081299990001",
-  nama: "Nama Personel Contoh",
+  penyuluh: "Nama Penyuluh Contoh",
   token: "token-rahasia-xyz",
   cctv: "rtsp://cctv.contoh/1",
 } as const;
@@ -111,15 +117,15 @@ export function barisKawal(o: OpsiBaris): Record<string, unknown> {
         images_sarpras: "",
       },
     ],
-    // Field pribadi – TIDAK BOLEH tersimpan.
-    no_hp_pengawas: RAHASIA.hp,
+    // Field pribadi. `RAHASIA` TIDAK BOLEH tersimpan; `PERSONEL_LAMA` boleh (808).
+    no_hp_pengawas: PERSONEL_LAMA.waPengawas,
     no_hp_ppk: RAHASIA.hp,
     pelaksana_no_hp: RAHASIA.hp,
-    nama_pengawas: RAHASIA.nama,
-    ppk: RAHASIA.nama,
-    wakil_sah: RAHASIA.nama,
-    nama_penyuluh: RAHASIA.nama,
-    direktur_nama: RAHASIA.nama,
+    nama_pengawas: PERSONEL_LAMA.nama,
+    ppk: PERSONEL_LAMA.nama,
+    wakil_sah: PERSONEL_LAMA.nama,
+    nama_penyuluh: RAHASIA.penyuluh,
+    direktur_nama: PERSONEL_LAMA.nama,
     pengawas_user_id: 4242,
     token_id: RAHASIA.token,
     cctv_01: RAHASIA.cctv,
