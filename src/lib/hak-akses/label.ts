@@ -42,7 +42,7 @@ export const LABEL_KEWENANGAN: Record<Capability, string> = {
   "photo.archive_purge": "Hapus arsip berkas asli foto",
   "photo.manage_others": "Urus foto unggahan orang lain (hapus, kembalikan ke Foto Cepat)",
   "wa.configure": "Atur grup WhatsApp paket",
-  "gdrive.open_folder": "Buka folder Google Drive vendor",
+  "gdrive.open_folder": "Buka tautan Google Drive (bukan mengelola folder)",
   "progress.view": "Lihat progres",
   "issue.manage": "Kelola kendala",
   "finding.view": "Lihat temuan",

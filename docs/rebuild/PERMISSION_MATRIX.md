@@ -53,7 +53,7 @@ Jumlah capability: **73**.
 | `photo.archive_purge` | ✓ | ✓ | – | – | – | – | – | – |
 | `photo.manage_others` | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `wa.configure` | ✓ | – | – | – | – | – | – | – |
-| `gdrive.open_folder` | ✓ | – | – | – | – | – | – | – |
+| `gdrive.open_folder` | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `progress.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `issue.manage` | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `finding.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -100,7 +100,6 @@ Jumlah capability: **73**.
 - `rab.revision_purge`
 - `daily_report.unfinalize`
 - `wa.configure`
-- `gdrive.open_folder`
 - `finance.view`
 - `finance.input`
 - `finance.approve`
