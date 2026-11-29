@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PETA_PERAN_KAWAL, rencanaIsiPaket, type KontrakPersonel, type LokasiPersonel } from "@/lib/kawal/personel";
+import { orangSama, PETA_PERAN_KAWAL, rencanaIsiPaket, type KontrakPersonel, type LokasiPersonel } from "@/lib/kawal/personel";
 import type { Personel, PersonelKawal, PersonelPengawas } from "@/lib/kawal/parser";
 
 /**
@@ -64,8 +64,12 @@ describe("rencanaIsiPaket", () => {
     expect(tulis(r, "ppk")).toEqual([]);
     // Wakil Sah kontrak "Rusdi Widodo, S.E." = Kawal → tidak ditulis.
     expect(tulis(r, "wakil_sah")).toEqual([]);
-    expect(tulis(r, "team_leader")).toEqual([{ tingkat: "kontrak", peran: "team_leader", nama: "ABRAHAM ENDRO, S.T", userIdKawal: 301, kosongkanLokasi: [] }]);
-    expect(tulis(r, "co_team_leader")).toEqual([{ tingkat: "kontrak", peran: "co_team_leader", nama: "Achmad Komar, ST., MT", userIdKawal: 401, kosongkanLokasi: [] }]);
+    expect(tulis(r, "team_leader")).toEqual([
+      { tingkat: "kontrak", peran: "team_leader", nama: "ABRAHAM ENDRO, S.T", sebelum: null, userIdKawal: 301, samakanLokasi: [] },
+    ]);
+    expect(tulis(r, "co_team_leader")).toEqual([
+      { tingkat: "kontrak", peran: "co_team_leader", nama: "Achmad Komar, ST., MT", sebelum: "Orang Lain", userIdKawal: 401, samakanLokasi: [] },
+    ]);
     expect(tulis(r, "pengawas_lapangan")[0]).toMatchObject({ tingkat: "kontrak", nama: "Irwan Hardi,ST" });
     expect(r.tidakSeragam).toEqual([]);
   });
@@ -78,15 +82,29 @@ describe("rencanaIsiPaket", () => {
     expect(tulis(r, "ppk")[0]).toMatchObject({ tingkat: "kontrak", nama: "Yanwar Amri Yasman, S.St.Pi., M.Si." });
   });
 
-  it("seragam: penimpaan lokasi yang menyebut orang LAIN dikosongkan, yang sama dibiarkan", () => {
+  it("seragam: penimpaan lokasi yang menyebut orang LAIN ikut diisi nama Kawal (coretan/NIP-nya tidak disentuh), yang sama dibiarkan", () => {
     const r = rencanaIsiPaket(KONTRAK, [
       { lokasi: lokasi("a", { coTeamLeaderName: "Orang Lama" }), kawal: kawal() },
       { lokasi: lokasi("b", { coTeamLeaderName: "Achmad Komar" }), kawal: kawal() },
-      { lokasi: lokasi("c", { coTeamLeaderName: "Orang Lain Lagi" }), kawal: null },
+      { lokasi: lokasi("c", { coTeamLeaderName: "Orang Lain Lagi" }), kawal: kawal() },
     ]);
     expect(tulis(r, "co_team_leader")).toEqual([
-      { tingkat: "kontrak", peran: "co_team_leader", nama: "Achmad Komar, ST., MT", userIdKawal: 401, kosongkanLokasi: ["a", "c"] },
+      { tingkat: "kontrak", peran: "co_team_leader", nama: "Achmad Komar, ST., MT", sebelum: "Orang Lain", userIdKawal: 401, samakanLokasi: ["a", "c"] },
     ]);
+  });
+
+  it("peran per lokasi: ada lokasi paket TANPA data Kawal → tidak diisi di kontrak, hanya per lokasi yang ada datanya", () => {
+    const r = rencanaIsiPaket(KONTRAK, [
+      { lokasi: lokasi("a"), kawal: kawal() },
+      { lokasi: lokasi("b"), kawal: kawal() },
+      { lokasi: lokasi("c", { supervisorName: "Pengawas Gama" }), kawal: null },
+    ]);
+    expect(tulis(r, "pengawas_lapangan")).toEqual([
+      { tingkat: "lokasi", peran: "pengawas_lapangan", locationId: "a", nama: "Irwan Hardi,ST", sebelum: null, userIdKawal: 501 },
+      { tingkat: "lokasi", peran: "pengawas_lapangan", locationId: "b", nama: "Irwan Hardi,ST", sebelum: null, userIdKawal: 501 },
+    ]);
+    // PPK/TL hanya ada di kontrak: lokasi tanpa data tidak menahannya.
+    expect(tulis(r, "team_leader")[0]).toMatchObject({ tingkat: "kontrak" });
   });
 
   it("tidak seragam → per LOKASI, hanya yang orangnya beda dari nilai efektif", () => {
@@ -95,7 +113,9 @@ describe("rencanaIsiPaket", () => {
       { lokasi: lokasi("b"), kawal: kawal({ pengawasWilayah: pengawas(402, "Budi COTL") }) },
     ]);
     // Lokasi a: Kawal "Orang Lain" = kontrak "Orang Lain" → tidak ditulis.
-    expect(tulis(r, "co_team_leader")).toEqual([{ tingkat: "lokasi", peran: "co_team_leader", locationId: "b", nama: "Budi COTL", userIdKawal: 402 }]);
+    expect(tulis(r, "co_team_leader")).toEqual([
+      { tingkat: "lokasi", peran: "co_team_leader", locationId: "b", nama: "Budi COTL", sebelum: "Orang Lain", userIdKawal: 402 },
+    ]);
   });
 
   it("PPK/TL tidak seragam → tidak ditebak, disebut siapa di lokasi mana", () => {
@@ -116,5 +136,34 @@ describe("rencanaIsiPaket", () => {
     ]);
     expect(tulis(r, "team_leader")).toEqual([]);
     expect(rencanaIsiPaket(KONTRAK, [{ lokasi: lokasi("a"), kawal: null }])).toEqual({ tulis: [], tidakSeragam: [] });
+  });
+});
+
+describe("orangSama – gelar, inisial, nama tengah tidak membuat orang dianggap berbeda (DECISIONS 812)", () => {
+  it.each([
+    ["Remmy J. Ratulangi", "Remmy Jean Ratulangi,ST, MT"],
+    ["Kodrat Twin Riskianti", "Kodrat Twin Riskianti, SH MH"],
+    ["Kodrat T. Riskianti, S.H.", "Kodrat Twin Riskianti SH MH"],
+    ["Arulin Lolok", "Arulin Temy S. Lolok,ST"],
+    ["Ir. Budi Santoso, M.T", "BUDI SANTOSO"],
+    ["Umar Soleh", "Umar Soleh, S.Pi, M.Si (Kepala Balai)"],
+  ])("%j = %j", (a, b) => {
+    expect(orangSama(a, b)).toBe(true);
+    expect(orangSama(b, a)).toBe(true);
+  });
+
+  it.each([
+    ["Budi Santoso", "Budi Santosa"],
+    ["Remmy Ratulangi", "Rommy Ratulangi"],
+    ["Budi", "Budi Santoso"],
+    ["Andi Wijaya", "Budi Wijaya"],
+    [null, "Budi Santoso"],
+  ])("%j ≠ %j", (a, b) => {
+    expect(orangSama(a, b)).toBe(false);
+  });
+
+  it("perencana memakai pengenalan yang sama: ejaan lain orang yang sama tidak ditulis ulang", () => {
+    const r = rencanaIsiPaket({ ...KONTRAK, teamLeaderName: "Abraham E., ST" }, [{ lokasi: lokasi("a"), kawal: kawal() }]);
+    expect(tulis(r, "team_leader")).toEqual([]);
   });
 });
