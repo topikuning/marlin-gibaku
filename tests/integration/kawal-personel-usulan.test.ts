@@ -35,12 +35,15 @@ vi.mock("@/lib/auth/session", async (importAsli) => {
     requireLocationAccess: async (_u: unknown, id: string) => {
       if (!aksesLokasi.has(id)) throw new asli.ForbiddenError("Tanpa akses lokasi");
     },
+    hasLocationAccess: async (_u: unknown, id: string) => aksesLokasi.has(id),
     requestIp: async () => null,
   };
 });
 
 const { db } = await import("@/lib/db");
-const { terimaUsulanPersonelAction, tolakUsulanPersonelAction } = await import("@/lib/kawal/personel-actions");
+const { terimaUsulanPersonelAction, tolakUsulanPersonelAction, terimaSemuaPersonelAction } = await import(
+  "@/lib/kawal/personel-actions"
+);
 const { usulanPersonelKawal } = await import("@/lib/kawal/personel-data");
 
 const sfx = `pu${Date.now().toString(36)}`;
@@ -218,6 +221,49 @@ describe("usulan personel Kawal", () => {
     const r = await terimaUsulanPersonelAction(undefined, form({ peran: "team_leader", contractId: ids.kontrak, userIdKawal: 301, namaKawal: "Abraham Endro, S.T" }));
     expect(r?.error).toBeTruthy();
     expect((await db.contract.findUniqueOrThrow({ where: { id: ids.kontrak } })).teamLeaderName).toBe("TL Lama");
+  });
+
+  it("terima semua satu paket: semua yang beda/belum diisi & belum ditolak diisi sekali klik; tidak seragam & ditolak dilewati", async () => {
+    sesi = { ...sesi, role: "site_manager" };
+    expect((await terimaSemuaPersonelAction(undefined, form({ contractId: ids.kontrak })))?.error).toMatch(/izin/);
+    sesi = { ...sesi, role: "super_admin" };
+    // TL tetap tidak seragam; Pengawas Lapangan Beta kini orang lain (7777).
+    await snapshotBaru({
+      9001: { pengawasPusatUserId: 301 },
+      9002: { pengawasPusatUserId: 302, pengawasPusatNama: "TL Lain", pengawasUserId: 7777, pengawasNama: "Pengawas Pengganti" },
+    });
+
+    const sebelum = (await usulanPersonelKawal(ids.org, { contractId: ids.kontrak })).paket.flatMap((p) => p.usulan);
+    const akan = sebelum.filter((u) => !u.ditolak && (u.status === "beda" || u.status === "marlin_kosong"));
+    expect(akan.length).toBeGreaterThan(0);
+    // Pengawas Lapangan Beta yang lama (9502) sudah ditolak, tapi orangnya kini 7777 → ikut.
+    expect(akan.some((u) => u.peran === "pengawas_lapangan" && u.locationId === ids.B)).toBe(true);
+
+    const r = await terimaSemuaPersonelAction(undefined, form({ contractId: ids.kontrak }));
+    expect(r?.success).toContain(`${akan.length} penanda tangan`);
+    const sesudah = (await usulanPersonelKawal(ids.org, { contractId: ids.kontrak })).paket.flatMap((p) => p.usulan);
+    expect(sesudah.filter((u) => !u.ditolak && (u.status === "beda" || u.status === "marlin_kosong"))).toEqual([]);
+    // Team Leader tidak seragam → tetap tidak tersentuh.
+    expect((await db.contract.findUniqueOrThrow({ where: { id: ids.kontrak } })).teamLeaderName).toBe("TL Lama");
+    expect((await db.location.findUniqueOrThrow({ where: { id: ids.B } })).supervisorName).toBe("Pengawas Pengganti");
+    const jejak = await db.auditLog.count({ where: { action: "kawal.personel_diterima" } });
+    expect(jejak).toBeGreaterThanOrEqual(akan.length + 2);
+    // Tidak ada lagi yang bisa diisi → pesan jelas, bukan galat.
+    expect((await terimaSemuaPersonelAction(undefined, form({ contractId: ids.kontrak })))?.success).toMatch(/Tidak ada/);
+  });
+
+  it("terima semua melewati lokasi yang tidak boleh diakses", async () => {
+    await snapshotBaru({
+      9001: { wakilSahUserId: 211, wakilSahNama: "Wakil Baru A" },
+      9002: { wakilSahUserId: 212, wakilSahNama: "Wakil Baru B", pengawasPusatUserId: 302, pengawasPusatNama: "TL Lain", pengawasUserId: 7777, pengawasNama: "Pengawas Pengganti" },
+    });
+    aksesLokasi.delete(ids.B);
+    const r = await terimaSemuaPersonelAction(undefined, form({ contractId: ids.kontrak }));
+    aksesLokasi.add(ids.B);
+    expect(r?.success).toContain("1 penanda tangan");
+    expect(r?.peringatan).toMatch(/1 usulan .*tanpa akses/);
+    expect((await db.location.findUniqueOrThrow({ where: { id: ids.A } })).wakilSahName).toBe("Wakil Baru A");
+    expect((await db.location.findUniqueOrThrow({ where: { id: ids.B } })).wakilSahName).not.toBe("Wakil Baru B");
   });
 
   it("keputusan tidak bisa diubah (append-only)", async () => {

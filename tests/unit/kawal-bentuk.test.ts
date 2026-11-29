@@ -186,7 +186,8 @@ describe("field personel & kontrak dipakai-opsional (DECISIONS 808)", () => {
   it("dilaporkan terpisah dari field wajib: yang hilang disebut namanya, tanpa nilai", async () => {
     const { FIELD_OPSIONAL_DIPAKAI } = await import("@/lib/kawal/bentuk");
     const { barisKawal2911, TERLARANG, WA_PENGAWAS } = await import("../fixtures/kawal-2026-11-29");
-    expect(FIELD_OPSIONAL_DIPAKAI).toEqual(expect.arrayContaining(["ppk", "ppk_user_id", "pengawas_pusat", "pengawasan", "no_kontrak_pengawas", "has_adendum", "kurva_kontrak_kumulatif"]));
+    expect(FIELD_OPSIONAL_DIPAKAI).toEqual(expect.arrayContaining(["ppk", "ppk_user_id", "pengawas_pusat", "pengawasan", "has_adendum", "kurva_kontrak_kumulatif"]));
+    expect(FIELD_OPSIONAL_DIPAKAI.some((f) => /kontrak_pengawas/.test(f))).toBe(false);
     // Nomor HP tidak didaftar sebagai "dipakai" – daftar putihnya ada di parser.
     expect(FIELD_OPSIONAL_DIPAKAI.some((f) => /no_hp|_hp$|nomor/.test(f))).toBe(false);
 

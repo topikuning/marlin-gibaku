@@ -4669,9 +4669,6 @@ model KawalLocationSnapshot {
   /// `pengawasan` apa adanya – kadang nama, kadang status ("Belum Onsite").
   /// Tampil sebagai "Pengawasan (Kawal)", tidak pernah jadi sumber nama.
   pengawasanMentah          String?   @map("pengawasan_mentah")
-  /// Kontrak KONSULTAN pengawas menurut Kawal – rujukan (DECISIONS 808).
-  noKontrakPengawas         String?   @map("no_kontrak_pengawas")
-  nilaiKontrakPengawas      BigInt?   @map("nilai_kontrak_pengawas")
   /// `has_adendum`. Null = snapshot sebelum 808 (belum diambil).
   adaAdendum                Boolean?  @map("ada_adendum")
   labelAdendum              String?   @map("label_adendum")

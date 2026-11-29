@@ -55,7 +55,7 @@ export const FIELD_DIPAKAI = [
 
 /**
  * Field yang dipakai sinkron TETAPI boleh hilang (DECISIONS 808): personel,
- * kontrak pengawas, adendum. Hilangnya tidak menggagalkan tarikan; disebut
+ * adendum (kontrak konsultan dibuang, DECISIONS 810). Hilangnya tidak menggagalkan tarikan; disebut
  * terpisah supaya terbaca bedanya. Nomor HP sengaja tidak didaftar di sini –
  * daftar putih tiga nomor pengawas ada di `peran.ts`.
  */
@@ -75,8 +75,6 @@ export const FIELD_OPSIONAL_DIPAKAI = [
   "pic_wilayah_label",
   "direktur_nama",
   "direktur_user_id",
-  "no_kontrak_pengawas",
-  "nilai_kontrak_pengawas",
   "has_adendum",
   "latest_adendum_label",
   "adendum_date_penyedia",
@@ -102,7 +100,7 @@ export type BentukData = {
   /** Isi array-objek (mis. `sarpras`), per nama field induk. */
   anak: Record<string, BentukField[]>;
   dipakaiHilang: string[];
-  /** Field opsional (personel/kontrak/adendum) yang tidak ada – sinkron tetap jalan. */
+  /** Field opsional (personel/adendum) yang tidak ada – sinkron tetap jalan. */
   opsionalHilang: string[];
   kurvaMingguan: string[];
   kandidatRelatif: string[];

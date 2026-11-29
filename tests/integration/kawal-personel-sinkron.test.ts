@@ -141,8 +141,6 @@ describe("sinkron personel Kawal", () => {
       pengawasNama: "Arulin Contoh S. Lolok,ST",
       pengawasKeterangan: "K3",
       picWilayahLabel: "Wilayah II",
-      noKontrakPengawas: "KONSULTAN/CONTOH/1",
-      nilaiKontrakPengawas: 12_500_000_000n,
       adaAdendum: true,
       labelAdendum: "Adendum 1",
     });

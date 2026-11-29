@@ -3,8 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { Banner, Button } from "@/components/ui";
+import { ConfirmSubmit } from "@/components/ui/confirm-dialog";
 import { useAksi } from "@/lib/aksi-klien";
 import {
+  terimaSemuaPersonelAction,
   terimaUsulanPersonelAction,
   tolakUsulanPersonelAction,
   type PersonelAksiState,
@@ -94,6 +96,34 @@ export function AksiUsulan({
           Tolak
         </Button>
       </div>
+      {state?.error ? <Banner tone="error" title={state.error} /> : null}
+    </form>
+  );
+}
+
+/** "Terima semua (N)" satu paket – selalu ditanya dulu (DECISIONS 810). */
+export function TerimaSemuaPaket({ contractId, jumlah, paket }: { contractId: string; jumlah: number; paket: string }) {
+  const lapor = useContext(Lapor);
+  const aksi = useCallback(
+    async (prev: PersonelAksiState, data: FormData) => {
+      const hasil = await terimaSemuaPersonelAction(prev, data);
+      if (hasil?.success) lapor(hasil);
+      return hasil;
+    },
+    [lapor],
+  );
+  const [state, kirim, sibuk] = useAksi<PersonelAksiState>(aksi, undefined);
+  return (
+    <form action={kirim} className="space-y-1.5">
+      <input type="hidden" name="contractId" value={contractId} />
+      <ConfirmSubmit
+        label={`Terima semua (${jumlah})`}
+        title={`Isi ${jumlah} penanda tangan ${paket} sesuai Kawal?`}
+        description="Nama MARLIN yang berbeda diganti nama dari Kawal, yang kosong diisi. Coretan tanda tangan orang sebelumnya dilepas; NIP tidak diubah. Yang tidak seragam antar lokasi dan yang sudah Anda tolak tidak ikut."
+        confirmLabel="Ya, terima semua"
+        variant="secondary"
+        loading={sibuk}
+      />
       {state?.error ? <Banner tone="error" title={state.error} /> : null}
     </form>
   );

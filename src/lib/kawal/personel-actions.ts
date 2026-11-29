@@ -3,11 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auditIn } from "@/lib/audit";
-import { ForbiddenError, requestIp, requireCapability, requireLocationAccess } from "@/lib/auth/session";
+import {
+  ForbiddenError,
+  hasLocationAccess,
+  requestIp,
+  requireCapability,
+  requireLocationAccess,
+} from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { namaPenandaTangan } from "@/lib/package/skema-penanda-tangan";
 import { kunciNama } from "./parser";
-import { kunciOrang, PERAN_KAWAL, PETA_PERAN_KAWAL, type PeranKawal } from "./personel";
+import { kunciOrang, PERAN_KAWAL, perluTindakan, PETA_PERAN_KAWAL, type PeranKawal } from "./personel";
 import { usulanPersonelKawal, type UsulanTampil } from "./personel-data";
 
 /**
@@ -72,9 +78,101 @@ async function siapkan(formData: FormData) {
 }
 
 function segarkan(u: UsulanTampil) {
-  revalidatePath("/kawal/pencocokan");
+  revalidatePath("/kawal");
   revalidatePath(`/paket/${u.paketId}`, "layout");
   if (u.lokasi) revalidatePath(`/lokasi/${u.lokasi.slug}`, "layout");
+}
+
+type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
+type Aktor = { id: string; orgId: string };
+type HasilTulis = { nama: string; ttdDilepas: boolean; nipLama: boolean; nipKosong: boolean };
+
+/**
+ * Tulis SATU usulan ke penanda tangan MARLIN + catat keputusan + audit, di
+ * dalam transaksi pemanggil. Dipakai "Terima" dan "Terima semua" – satu jalur
+ * tulis. `null` = nama Kawal tidak lolos aturan nama penanda tangan.
+ */
+async function terapkanUsulan(tx: Tx, actor: Aktor, u: UsulanTampil, ip: string | null | undefined): Promise<HasilTulis | null> {
+  const nama = namaPenandaTangan.safeParse(u.nilaiKawal);
+  if (!nama.success || !nama.data) return null;
+  const baru = nama.data;
+  let sebelum: string | null;
+  let ttdDilepas = false;
+  let nipLama = false;
+  let nipKosong = false;
+  if (u.tingkat === "kontrak") {
+    const k = await tx.contract.findFirstOrThrow({
+      where: { id: u.contractId, package: { orgId: actor.orgId } },
+      select: { ppkName: true, ppkNip: true, ppkTtdKey: true, teamLeaderName: true, teamLeaderTtdKey: true },
+    });
+    if (u.peran === "ppk") {
+      sebelum = k.ppkName;
+      ttdDilepas = k.ppkTtdKey !== null && kunciNama(k.ppkName) !== kunciNama(baru);
+      nipLama = !!k.ppkNip?.trim();
+      await tx.contract.update({ where: { id: u.contractId }, data: { ppkName: baru, ...(ttdDilepas ? { ppkTtdKey: null } : {}) } });
+    } else {
+      sebelum = k.teamLeaderName;
+      ttdDilepas = k.teamLeaderTtdKey !== null && kunciNama(k.teamLeaderName) !== kunciNama(baru);
+      await tx.contract.update({
+        where: { id: u.contractId },
+        data: { teamLeaderName: baru, ...(ttdDilepas ? { teamLeaderTtdKey: null } : {}) },
+      });
+    }
+  } else {
+    const l = await tx.location.findFirstOrThrow({
+      where: { id: u.locationId!, package: { orgId: actor.orgId } },
+      select: {
+        wakilSahName: true,
+        wakilSahNip: true,
+        wakilSahTtdKey: true,
+        supervisorName: true,
+        supervisorTtdKey: true,
+        coTeamLeaderName: true,
+        coTeamLeaderTtdKey: true,
+      },
+    });
+    // Nama penentu blok (DECISIONS 409): coretan yang tersimpan di lokasi ini
+    // milik nama LOKASI sebelumnya – bila orangnya lain, dilepas.
+    const medan =
+      u.peran === "wakil_sah"
+        ? { nama: "wakilSahName", ttd: "wakilSahTtdKey", lama: l.wakilSahName, ttdLama: l.wakilSahTtdKey }
+        : u.peran === "co_team_leader"
+          ? { nama: "coTeamLeaderName", ttd: "coTeamLeaderTtdKey", lama: l.coTeamLeaderName, ttdLama: l.coTeamLeaderTtdKey }
+          : { nama: "supervisorName", ttd: "supervisorTtdKey", lama: l.supervisorName, ttdLama: l.supervisorTtdKey };
+    sebelum = u.nilaiMarlin;
+    ttdDilepas = medan.ttdLama !== null && kunciNama(medan.lama) !== kunciNama(baru);
+    if (u.peran === "wakil_sah") {
+      nipLama = !!l.wakilSahNip?.trim();
+      nipKosong = !nipLama;
+    }
+    await tx.location.update({
+      where: { id: u.locationId! },
+      data: { [medan.nama]: baru, ...(ttdDilepas ? { [medan.ttd]: null } : {}) },
+    });
+  }
+  await tx.kawalPersonelKeputusan.create({
+    data: {
+      peran: u.peran,
+      tingkat: u.tingkat,
+      contractId: u.contractId,
+      locationId: u.locationId,
+      userIdKawal: u.userIdKawal,
+      namaKawal: u.nilaiKawal!,
+      keputusan: "diterima",
+      namaSebelum: sebelum,
+      decidedById: actor.id,
+    },
+  });
+  await auditIn(
+    tx,
+    actor.id,
+    "kawal.personel_diterima",
+    u.tingkat === "kontrak" ? "contract" : "location",
+    u.tingkat === "kontrak" ? u.contractId : u.locationId,
+    { peran: u.peran, sebelum, sesudah: baru, userIdKawal: u.userIdKawal, ttdDilepas, nipLama },
+    ip,
+  );
+  return { nama: baru, ttdDilepas, nipLama, nipKosong };
 }
 
 export async function terimaUsulanPersonelAction(_prev: PersonelAksiState, formData: FormData): Promise<PersonelAksiState> {
@@ -82,98 +180,72 @@ export async function terimaUsulanPersonelAction(_prev: PersonelAksiState, formD
     const s = await siapkan(formData);
     if ("error" in s) return { error: s.error };
     const { actor, u } = s;
-    if (u.ditolak || (u.status !== "beda" && u.status !== "marlin_kosong")) return { error: BASI };
-    const nama = namaPenandaTangan.safeParse(u.nilaiKawal);
-    if (!nama.success || !nama.data) {
+    if (!perluTindakan(u)) return { error: BASI };
+    const ip = await requestIp();
+    const hasil = await db.$transaction((tx) => terapkanUsulan(tx, actor, u, ip));
+    if (!hasil) {
       return { error: "Nama dari Kawal terlalu panjang untuk blok tanda tangan. Isi manual di formulir penanda tangan." };
     }
-    const baru = nama.data;
-    const label = PETA_PERAN_KAWAL[u.peran].label;
-    const ip = await requestIp();
     const peringatan: string[] = [];
-
-    await db.$transaction(async (tx) => {
-      let sebelum: string | null;
-      let ttdDilepas = false;
-      let nipLama = false;
-      if (u.tingkat === "kontrak") {
-        const k = await tx.contract.findFirstOrThrow({
-          where: { id: u.contractId, package: { orgId: actor.orgId } },
-          select: { ppkName: true, ppkNip: true, ppkTtdKey: true, teamLeaderName: true, teamLeaderTtdKey: true },
-        });
-        if (u.peran === "ppk") {
-          sebelum = k.ppkName;
-          ttdDilepas = k.ppkTtdKey !== null && kunciNama(k.ppkName) !== kunciNama(baru);
-          nipLama = !!k.ppkNip?.trim();
-          await tx.contract.update({ where: { id: u.contractId }, data: { ppkName: baru, ...(ttdDilepas ? { ppkTtdKey: null } : {}) } });
-        } else {
-          sebelum = k.teamLeaderName;
-          ttdDilepas = k.teamLeaderTtdKey !== null && kunciNama(k.teamLeaderName) !== kunciNama(baru);
-          await tx.contract.update({
-            where: { id: u.contractId },
-            data: { teamLeaderName: baru, ...(ttdDilepas ? { teamLeaderTtdKey: null } : {}) },
-          });
-        }
-      } else {
-        const l = await tx.location.findFirstOrThrow({
-          where: { id: u.locationId!, package: { orgId: actor.orgId } },
-          select: {
-            wakilSahName: true,
-            wakilSahNip: true,
-            wakilSahTtdKey: true,
-            supervisorName: true,
-            supervisorTtdKey: true,
-            coTeamLeaderName: true,
-            coTeamLeaderTtdKey: true,
-          },
-        });
-        // Nama penentu blok (DECISIONS 409): coretan yang tersimpan di lokasi ini
-        // milik nama LOKASI sebelumnya – bila orangnya lain, dilepas.
-        const medan =
-          u.peran === "wakil_sah"
-            ? { nama: "wakilSahName", ttd: "wakilSahTtdKey", lama: l.wakilSahName, ttdLama: l.wakilSahTtdKey }
-            : u.peran === "co_team_leader"
-              ? { nama: "coTeamLeaderName", ttd: "coTeamLeaderTtdKey", lama: l.coTeamLeaderName, ttdLama: l.coTeamLeaderTtdKey }
-              : { nama: "supervisorName", ttd: "supervisorTtdKey", lama: l.supervisorName, ttdLama: l.supervisorTtdKey };
-        sebelum = u.nilaiMarlin;
-        ttdDilepas = medan.ttdLama !== null && kunciNama(medan.lama) !== kunciNama(baru);
-        if (u.peran === "wakil_sah") {
-          nipLama = !!l.wakilSahNip?.trim();
-          if (!nipLama) peringatan.push("NIP Wakil Sah untuk nama ini belum ada – isi di halaman lokasi bila perlu.");
-        }
-        await tx.location.update({
-          where: { id: u.locationId! },
-          data: { [medan.nama]: baru, ...(ttdDilepas ? { [medan.ttd]: null } : {}) },
-        });
-      }
-      if (nipLama) peringatan.unshift("NIP lama mungkin milik orang sebelumnya – periksa di formulir penanda tangan.");
-      if (ttdDilepas) peringatan.unshift("Coretan tanda tangan lama dilepas karena orangnya berganti – unggah coretan orang ini.");
-      await tx.kawalPersonelKeputusan.create({
-        data: {
-          peran: u.peran,
-          tingkat: u.tingkat,
-          contractId: u.contractId,
-          locationId: u.locationId,
-          userIdKawal: u.userIdKawal,
-          namaKawal: u.nilaiKawal!,
-          keputusan: "diterima",
-          namaSebelum: sebelum,
-          decidedById: actor.id,
-        },
-      });
-      await auditIn(
-        tx,
-        actor.id,
-        "kawal.personel_diterima",
-        u.tingkat === "kontrak" ? "contract" : "location",
-        u.tingkat === "kontrak" ? u.contractId : u.locationId,
-        { peran: u.peran, sebelum, sesudah: baru, userIdKawal: u.userIdKawal, ttdDilepas, nipLama },
-        ip,
-      );
-    });
+    if (hasil.ttdDilepas) peringatan.push("Coretan tanda tangan lama dilepas karena orangnya berganti – unggah coretan orang ini.");
+    if (hasil.nipLama) peringatan.push("NIP lama mungkin milik orang sebelumnya – periksa di formulir penanda tangan.");
+    if (hasil.nipKosong) peringatan.push("NIP Wakil Sah untuk nama ini belum ada – isi di halaman lokasi bila perlu.");
     segarkan(u);
     return {
-      success: `${label}${u.lokasi ? ` ${u.lokasi.nama}` : ""} sekarang ${baru}, sesuai Kawal.`,
+      success: `${PETA_PERAN_KAWAL[u.peran].label}${u.lokasi ? ` ${u.lokasi.nama}` : ""} sekarang ${hasil.nama}, sesuai Kawal.`,
+      ...(peringatan.length ? { peringatan: peringatan.join(" ") } : {}),
+    };
+  } catch (err) {
+    return galat(err);
+  }
+}
+
+/**
+ * "Terima semua" satu paket: semua usulan yang BEDA atau BELUM DIISI dan belum
+ * ditolak, sekali klik (yang diklik orang setelah melihat daftarnya). Yang
+ * tidak seragam tidak pernah ikut; lokasi yang tidak boleh diakses dilewati dan
+ * disebut jumlahnya. Satu transaksi: semua masuk, atau tidak ada.
+ */
+export async function terimaSemuaPersonelAction(_prev: PersonelAksiState, formData: FormData): Promise<PersonelAksiState> {
+  try {
+    const p = z.object({ contractId: z.uuid() }).safeParse({ contractId: formData.get("contractId") });
+    if (!p.success) return { error: "Isian tidak dikenali. Muat ulang halaman, lalu coba lagi." };
+    const actor = await requireCapability("kawal.manage");
+    const data = await usulanPersonelKawal(actor.orgId, { contractId: p.data.contractId });
+    const semua = data.paket.flatMap((x) => x.usulan).filter(perluTindakan);
+    const boleh: UsulanTampil[] = [];
+    let tanpaAkses = 0;
+    for (const u of semua) {
+      if (u.locationId && !(await hasLocationAccess(actor, u.locationId))) tanpaAkses++;
+      else boleh.push(u);
+    }
+    if (boleh.length === 0) {
+      return {
+        success: "Tidak ada usulan yang perlu diisi di paket ini.",
+        ...(tanpaAkses ? { peringatan: `${tanpaAkses} usulan dilewati: Anda tanpa akses ke lokasinya.` } : {}),
+      };
+    }
+    const ip = await requestIp();
+    const hasil = await db.$transaction(
+      async (tx) => {
+        const out: (HasilTulis | null)[] = [];
+        for (const u of boleh) out.push(await terapkanUsulan(tx, actor, u, ip));
+        return out;
+      },
+      { timeout: 60_000 },
+    );
+    const masuk = hasil.filter((h): h is HasilTulis => h !== null);
+    const peringatan: string[] = [];
+    const ttd = masuk.filter((h) => h.ttdDilepas).length;
+    const nip = masuk.filter((h) => h.nipLama).length;
+    const tolak = hasil.length - masuk.length;
+    if (ttd) peringatan.push(`${ttd} coretan tanda tangan lama dilepas karena orangnya berganti.`);
+    if (nip) peringatan.push(`${nip} NIP lama mungkin milik orang sebelumnya – periksa.`);
+    if (tolak) peringatan.push(`${tolak} nama terlalu panjang untuk blok tanda tangan – isi manual.`);
+    if (tanpaAkses) peringatan.push(`${tanpaAkses} usulan dilewati: Anda tanpa akses ke lokasinya.`);
+    for (const u of boleh) segarkan(u);
+    return {
+      success: `${masuk.length} penanda tangan di ${boleh[0]!.paketNama} diisi sesuai Kawal.`,
       ...(peringatan.length ? { peringatan: peringatan.join(" ") } : {}),
     };
   } catch (err) {
