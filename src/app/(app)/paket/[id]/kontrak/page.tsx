@@ -40,8 +40,9 @@ import {
 } from "./kontrak-forms";
 import { presignKeys } from "@/lib/photos";
 import { PERSONEL_KONTRAK } from "@/lib/laporan/penandatangan";
-import { perluTindakan } from "@/lib/kawal/personel";
-import { usulanPersonelKawal } from "@/lib/kawal/personel-data";
+import { PETA_PERAN_KAWAL, rencanaIsiPaket } from "@/lib/kawal/personel";
+import { dataPersonelKontrak } from "@/lib/kawal/personel-data";
+import { IsiDariKawal } from "./isi-dari-kawal";
 import { AmendmentDocUpload } from "./amendment-doc-upload";
 import { AksiTile } from "./aksi-tile";
 
@@ -62,17 +63,21 @@ export default async function KontrakPage({
 
   const contract = pkg.contract;
   const canContract = can(user.role, "contract.manage");
-  // Tanda "menurut Kawal" di PPK/TL (DECISIONS 808) – hanya tanda, tidak mengisi apa pun.
-  const usulanKontrak =
-    contract && can(user.role, "kawal.view")
-      ? (await usulanPersonelKawal(user.orgId, { contractId: contract.id })).paket
-          .flatMap((p) => p.usulan)
-          .filter((u) => u.tingkat === "kontrak" && perluTindakan(u))
-      : [];
-  const bedaKawal = {
-    ppk: usulanKontrak.find((u) => u.peran === "ppk")?.nilaiKawal ?? null,
-    teamLeader: usulanKontrak.find((u) => u.peran === "team_leader")?.nilaiKawal ?? null,
-  };
+  // "Isi dari Kawal" – satu klik per paket (DECISIONS 811). Rencananya disusun
+  // di sini supaya jumlah dan rinciannya terlihat sebelum diklik.
+  const dataKawal = contract && canContract ? await dataPersonelKontrak(user.orgId, contract.id) : null;
+  const rencanaKawal =
+    dataKawal && dataKawal.pasangan.some((x) => x.kawal) ? rencanaIsiPaket(dataKawal.kontrak, dataKawal.pasangan) : null;
+  const namaLokasiKawal = new Map((dataKawal?.pasangan ?? []).map((x) => [x.lokasi.id, x.lokasi.name]));
+  const jumlahKawal = rencanaKawal?.tulis.length ?? 0;
+  const rincianKawal =
+    (rencanaKawal?.tulis ?? [])
+      .slice(0, 8)
+      .map(
+        (t) =>
+          `${PETA_PERAN_KAWAL[t.peran].label}${t.tingkat === "lokasi" ? ` ${namaLokasiKawal.get(t.locationId)}` : " (semua lokasi)"}: ${t.nama}`,
+      )
+      .join("; ") + (jumlahKawal > 8 ? `; dan ${jumlahKawal - 8} lainnya.` : ".");
   const canAmend = can(user.role, "amendment.manage");
   const canEditContract = can(user.role, "contract.edit");
   // Mode minggu punya kapabilitasnya sendiri: PM boleh, tanpa ikut membuka
@@ -420,11 +425,14 @@ export default async function KontrakPage({
             (canContract
               ? "Nama PPK, Wakil Sah PPK, konsultan pengawas, dan penyedia yang tercetak pada bagian tanda tangan laporan."
               : "Nama yang tercetak pada bagian tanda tangan laporan. Hanya pengelola kontrak yang boleh mengubahnya.") +
-            (usulanKontrak.length
-              ? ` Kawal mencatat ${usulanKontrak.map((u) => `${u.peran === "ppk" ? "PPK" : "Team Leader"} ${u.nilaiKawal}`).join(" dan ")} – berbeda dengan di sini.`
+            (rencanaKawal
+              ? jumlahKawal
+                ? ` Kawal punya ${jumlahKawal} nama yang belum sama dengan di sini.`
+                : " Sudah sama dengan Kawal."
               : "")
           }
           aksi={
+            <>
             <Drawer
               hash="penanda-tangan"
               trigger={canContract ? "Kelola nama" : "Lihat nama"}
@@ -434,7 +442,6 @@ export default async function KontrakPage({
               {canContract ? (
                 <SignatoriesForm
                   contractId={contract.id}
-                  kawal={bedaKawal}
                   value={{
                     ppkName: contract.ppkName,
                     ppkNip: contract.ppkNip,
@@ -485,6 +492,8 @@ export default async function KontrakPage({
                 </dl>
               )}
             </Drawer>
+            {jumlahKawal > 0 ? <IsiDariKawal contractId={contract.id} jumlah={jumlahKawal} rincian={rincianKawal} /> : null}
+            </>
           }
         />
 

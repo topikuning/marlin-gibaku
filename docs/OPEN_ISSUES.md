@@ -204,11 +204,13 @@ konstanta – lihat "Ambang termin: dua sumber" di Pengendalian Terpadu.
   DECISIONS 678), tetapi slide progres paparan belum memakainya dan merakit gabungan
   sendiri (`paparan/snapshot.ts`) – dua jalur kurva paket.
 
-## FUTURE · NIP penanda tangan dari Daftar Pengguna Kawal (DECISIONS 808)
+## FUTURE · NIP penanda tangan dari Daftar Pengguna Kawal (DECISIONS 808, 811)
 - Ide: isi NIP PPK/Wakil Sah dari halaman Daftar Pengguna Kawal. DITUNDA sadar:
   butuh halaman Kawal selain `GET /api/knmp/locations` (dilarang di putaran 808,
   Kawal = baca saja) dan hak admin Kawal; NIP penyedia di sana nomor buatan sistem.
-  Sampai diputuskan, NIP tetap diisi manual dan tidak pernah diisi dari Kawal.
+  Sampai diputuskan, NIP tetap diisi manual. Data lokasi Kawal yang ditarik
+  MARLIN (107 field) tidak memuat NIP sama sekali (DECISIONS 811); untuk
+  mengambilnya perlu contoh bentuk halaman Daftar Pengguna dulu.
 - Pertanyaan terbuka untuk user: arti pasti field `pengawasan` (nama atau status
   kehadiran), dan apakah nomor WA pengawas boleh muncul di ekspor/PDF (bawaan: tidak).
 

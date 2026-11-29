@@ -15,10 +15,6 @@ import {
   SARAN_ARAH,
   TONE_TINGKAT,
 } from "@/lib/kawal/compare";
-import { DaftarUsulan } from "@/components/knmp/kawal-usulan";
-import { UmpanBalikPersonel } from "@/components/knmp/kawal-personel-aksi";
-import { perluTindakan } from "@/lib/kawal/personel";
-import { usulanPersonelKawal } from "@/lib/kawal/personel-data";
 import { kawalUntukLokasi, kontakPengawasUntukLokasi, ringkasSinkronKawal } from "@/lib/kawal/queries";
 import { perSaranaKawal } from "@/lib/kawal/sarana";
 import { LABEL_ASAL, type BarisSarana, type KelompokMarlin } from "@/lib/kawal/sarana-cocok";
@@ -169,15 +165,6 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
   const bolehSimpanKontak = can(user.role, "wa.chat");
   const kurvaKontrak = kurvaKontrakRujukan(k.kurvaKontrakKumulatif, k.maxWeeks);
   const personel = k.personel;
-  // Penanda tangan MARLIN lawan Kawal untuk lokasi ini + tingkat kontrak, dan
-  // diputuskan DI SINI (DECISIONS 810) – tidak pindah ke halaman lain.
-  const usulanLokasi =
-    personel && kontrak
-      ? (await usulanPersonelKawal(user.orgId, { contractId: kontrak.id })).paket
-          .flatMap((p) => p.usulan)
-          .filter((u) => u.locationId === location.id || u.tingkat === "kontrak")
-      : [];
-  const perluDiputus = usulanLokasi.filter(perluTindakan).length;
   const catatan = [
     { judul: "Kondisi umum", isi: k.remarkKondisiUmum },
     { judul: "Hambatan", isi: k.remarkHambatan },
@@ -318,33 +305,6 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
         </CardBody>
       </Card>
 
-
-
-      <Card>
-        <CardHeader
-          title="Penanda tangan: MARLIN lawan Kawal"
-          subtitle={
-            perluDiputus
-              ? `${perluDiputus} berbeda atau belum diisi. Penanda tangan MARLIN baru berubah setelah Anda menekan Terima.`
-              : "Penanda tangan MARLIN tidak pernah berubah sendiri karena Kawal."
-          }
-        />
-        <CardBody className="space-y-2">
-          {!personel ? (
-            <p className="text-sm text-ink-muted">Muncul setelah sinkron Kawal berikutnya.</p>
-          ) : (
-            <UmpanBalikPersonel>
-              <DaftarUsulan usulan={usulanLokasi} bolehPutus={bolehAtur} sebutLokasi={false} />
-            </UmpanBalikPersonel>
-          )}
-          {personel?.pengawasanMentah ? (
-            <p className="text-[13px] text-ink-muted">
-              Pengawasan (Kawal): <span className="text-ink">{personel.pengawasanMentah}</span>
-            </p>
-          ) : null}
-        </CardBody>
-      </Card>
-
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader
@@ -385,6 +345,11 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
                 ))}
               </ul>
             )}
+            {personel?.pengawasanMentah ? (
+              <p className="mt-2 text-[13px] text-ink-muted">
+                Pengawasan (Kawal): <span className="text-ink">{personel.pengawasanMentah}</span>
+              </p>
+            ) : null}
           </CardBody>
         </Card>
 

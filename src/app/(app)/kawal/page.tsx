@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Banner, Card, CardBody, KpiCard, PageHeader, SubTabs, type SubTabItem } from "@/components/ui";
-import { UmpanBalikPersonel } from "@/components/knmp/kawal-personel-aksi";
 import { accessibleLocationIds, requireUser } from "@/lib/auth/session";
 import { requireCapabilityPage } from "@/lib/auth/page-guard";
 import { can } from "@/lib/authz";
@@ -16,56 +15,45 @@ import {
   labelTingkat,
   TONE_TINGKAT,
 } from "@/lib/kawal/compare";
-import { perluTindakan } from "@/lib/kawal/personel";
-import { usulanPersonelKawal } from "@/lib/kawal/personel-data";
 import { dataPencocokanKawal, kawalUntukLokasi, ringkasSinkronKawal } from "@/lib/kawal/queries";
 import { akunKawalSiap, getAkunKawalTampil, getAmbangKawal } from "@/lib/kawal/setelan";
 import { FormAmbang, TombolSinkron, UmpanBalikKawal } from "./pencocokan-client";
 import { PerbandinganGrid, type BarisKawal } from "./perbandingan-grid";
 import { TabPencocokan } from "./tab-pencocokan";
-import { TabPersonel } from "./tab-personel";
 
 export const metadata: Metadata = { title: "Kawal KNMP" };
 export const dynamic = "force-dynamic";
 
-type Tab = "perbandingan" | "personel" | "pencocokan";
+type Tab = "perbandingan" | "pencocokan";
 
 /**
  * KAWAL KNMP – SATU HALAMAN (DECISIONS 810).
  *
  * Teguran user 2026-11-29: *"apa gunanya masuk pencocokan lokasi, lalu menu lagi
  * usulan personel, kegoblokan ux macam apa ini. rombak total UX mu, terlalu
- * ribet"*. Sebelumnya Personel ada di balik Pencocokan, dan Pencocokan di balik
- * halaman ini – tiga lapis untuk satu urusan. Sekarang semuanya tab di sini,
- * dengan ANGKA yang perlu dikerjakan di tabnya, dan sinkron di kepala halaman.
+ * ribet"*. Sekarang tab di sini dengan ANGKA yang perlu dikerjakan, dan sinkron
+ * di kepala halaman. Penanda tangan dari Kawal diisi sekali klik di paket
+ * (DECISIONS 811), bukan di halaman ini.
  *
  * Data Kawal = rujukan dari aplikasi pengawas KKP, bukan angka resmi.
  */
-export default async function KawalPage({ searchParams }: { searchParams: Promise<{ tab?: string; semua?: string }> }) {
+export default async function KawalPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await requireUser();
   requireCapabilityPage(user.role, "kawal.view");
   const sp = await searchParams;
   const kelola = can(user.role, "kawal.manage");
-  const tab: Tab = kelola && (sp.tab === "personel" || sp.tab === "pencocokan") ? sp.tab : "perbandingan";
+  const tab: Tab = kelola && sp.tab === "pencocokan" ? "pencocokan" : "perbandingan";
 
-  const [sinkron, ambang, akun, usulan, pencocokan] = await Promise.all([
+  const [sinkron, ambang, akun, pencocokan] = await Promise.all([
     ringkasSinkronKawal(),
     getAmbangKawal(),
     kelola ? getAkunKawalTampil() : Promise.resolve(null),
-    kelola ? usulanPersonelKawal(user.orgId) : Promise.resolve(null),
     kelola ? dataPencocokanKawal(user.orgId) : Promise.resolve(null),
   ]);
-  const jumlahPersonel = usulan ? usulan.paket.flatMap((p) => p.usulan).filter(perluTindakan).length : 0;
   const tabs: SubTabItem[] = [
     { key: "perbandingan", label: "Perbandingan progres", labelPendek: "Progres", href: "/kawal" },
     ...(kelola
       ? [
-          {
-            key: "personel",
-            label: "Personel",
-            href: "/kawal?tab=personel",
-            badge: jumlahPersonel || undefined,
-          },
           {
             key: "pencocokan",
             label: "Pencocokan lokasi",
@@ -88,11 +76,10 @@ export default async function KawalPage({ searchParams }: { searchParams: Promis
 
   return (
     <UmpanBalikKawal>
-      <UmpanBalikPersonel>
         <div className="space-y-4">
           <PageHeader
             title="Kawal KNMP"
-            description="Progres, personel, dan lokasi menurut Kawal KNMP dibandingkan dengan MARLIN. Pembanding, bukan angka resmi."
+            description="Progres menurut Kawal KNMP dibandingkan dengan MARLIN. Pembanding, bukan angka resmi."
           />
 
           <div className="flex flex-wrap items-start justify-between gap-3 text-[13px]">
@@ -118,9 +105,7 @@ export default async function KawalPage({ searchParams }: { searchParams: Promis
           <Card>
             {tabs.length > 1 ? <SubTabs items={tabs} active={tab} label="Bagian Kawal KNMP" /> : null}
             <CardBody>
-              {tab === "personel" && usulan ? (
-                <TabPersonel paket={usulan.paket} semua={sp.semua === "1"} />
-              ) : tab === "pencocokan" && pencocokan ? (
+              {tab === "pencocokan" && pencocokan ? (
                 <TabPencocokan data={pencocokan} />
               ) : (
                 <TabPerbandingan userOrg={user} ambang={ambang} kelola={kelola} berhasilTerakhir={sinkron.berhasilTerakhir} />
@@ -128,7 +113,6 @@ export default async function KawalPage({ searchParams }: { searchParams: Promis
             </CardBody>
           </Card>
         </div>
-      </UmpanBalikPersonel>
     </UmpanBalikKawal>
   );
 }

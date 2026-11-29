@@ -1,22 +1,25 @@
 /**
- * USULAN PERSONEL DARI KAWAL – PEMBANDING MURNI (DECISIONS 808).
+ * PENANDA TANGAN DARI PERSONEL KAWAL – PERENCANA MURNI (DECISIONS 811).
  *
- * Personel Kawal TIDAK PERNAH menimpa penanda tangan MARLIN sendiri. Nama
- * penanda tangan langsung tercetak di PDF/Excel laporan; salah otomatis lebih
- * mahal daripada satu klik. Modul ini hanya MEMBANDINGKAN dan menyusun usulan;
- * yang menulis adalah aksi "Terima" yang diklik orang.
+ * Ketetapan user 2026-11-29: *"bukan masalah terima tidak terima kalau soal
+ * data personil dari kawal, harus diterima, tapi tetap bisa diubah manual"* dan
+ * *"tidak tiap sync, tapi sekali klik di paket, menyesuaikan lokasinya atau
+ * kalau semua lokasi satu nama isinya di paket. begitu saja"*.
  *
- * - Kunci orang = `*_user_id` Kawal. Nama dibandingkan lewat `kunciNama()`
- *   (gelar, kurung, spasi, huruf diabaikan); yang ditampilkan nama asli Kawal.
- * - Tingkat KONTRAK (PPK, Team Leader): usulan hanya bila SEMUA lokasi
- *   berpasangan dalam kontrak itu menyebut orang yang SAMA. Lokasi yang di Kawal
- *   kosong tidak ikut menentukan. Tidak sepakat → `tidak_seragam` + sebaran
- *   orang per lokasi; mayoritas tidak pernah ditebak.
- * - Tingkat LOKASI (Wakil Sah, COTL, Pengawas Lapangan): dibanding dengan nilai
- *   EFEKTIF MARLIN – penimpaan lokasi, jatuh ke kontrak bila kosong – lewat
- *   fungsi penanda tangan yang sama dengan cetakan (`laporan/penandatangan.ts`).
+ * Satu klik "Isi dari Kawal" di paket menyusun penulisan per peran:
+ * - SEMUA lokasi berpasangan menyebut orang yang sama → diisi di KONTRAK
+ *   (berlaku untuk semua lokasi). Penimpaan lokasi yang menyebut orang LAIN
+ *   untuk peran itu dikosongkan, supaya isi kontrak yang berlaku.
+ * - Tidak seragam → diisi per LOKASI (Wakil Sah, COTL, Pengawas Lapangan).
+ *   PPK dan Team Leader hanya ada di kontrak, jadi yang tidak seragam tidak
+ *   ditebak – disebut.
+ * - Lokasi yang di Kawal kosong tidak ikut menentukan dan tidak diubah.
+ * - Yang sudah sama (kunci orang) tidak ditulis ulang.
+ * Sesudahnya semua tetap bisa diubah manual di formulir penanda tangan; sinkron
+ * Kawal tidak menyentuhnya.
  *
- * Murni, tanpa basis data.
+ * Kunci orang = `*_user_id` Kawal; tanpa user id, kunci namanya. Nama MARLIN
+ * dibandingkan lewat `kunciNama()`.
  */
 
 import {
@@ -28,19 +31,9 @@ import {
   pilihWakilSah,
 } from "@/lib/laporan/penandatangan";
 import { kunciNama, type Personel, type PersonelKawal } from "./parser";
-import { PETA_PERAN_KAWAL, type PeranKawal } from "./peran";
+import { PERAN_KAWAL, PETA_PERAN_KAWAL, type PeranKawal } from "./peran";
 
 export { PETA_PERAN_KAWAL, PERAN_KAWAL, type PeranKawal } from "./peran";
-
-export type StatusUsulan = "sama" | "beda" | "marlin_kosong" | "kawal_kosong" | "tidak_seragam";
-
-export const LABEL_STATUS_USULAN: Record<StatusUsulan, string> = {
-  sama: "Sama",
-  beda: "Berbeda",
-  marlin_kosong: "Belum diisi di MARLIN",
-  kawal_kosong: "Kosong di Kawal",
-  tidak_seragam: "Tidak seragam antar lokasi",
-};
 
 /** Penanda tangan MARLIN satu kontrak – hanya nama (yang dibandingkan). */
 export type KontrakPersonel = {
@@ -64,47 +57,32 @@ export type LokasiPersonel = {
 /** Satu lokasi MARLIN beserta personel Kawal pasangannya (`null` = belum ada data personel). */
 export type PasanganPersonel = { lokasi: LokasiPersonel; kawal: PersonelKawal | null };
 
-export type Usulan = {
-  peran: PeranKawal;
-  tingkat: "kontrak" | "lokasi";
-  contractId: string;
-  /** Null untuk tingkat kontrak. */
-  locationId: string | null;
-  /** Nilai MARLIN yang berlaku (efektif). */
-  nilaiMarlin: string | null;
-  /** Untuk tingkat lokasi: nilai efektif itu milik lokasi atau ikut kontrak. */
-  asalMarlin: "lokasi" | "kontrak" | "belum diisi" | null;
-  nilaiKawal: string | null;
-  keteranganKawal: string | null;
-  userIdKawal: number | null;
-  status: StatusUsulan;
-  /** Hanya untuk `tidak_seragam`: siapa di lokasi mana. */
-  sebaran: { userId: number | null; nama: string; lokasi: string[] }[];
+/** Medan nama MARLIN per peran: di kontrak, dan (bila ada) penimpaannya di lokasi. */
+export const MEDAN_PERAN: Record<PeranKawal, { kontrak: keyof Omit<KontrakPersonel, "id">; lokasi: keyof Omit<LokasiPersonel, "id" | "name"> | null }> = {
+  ppk: { kontrak: "ppkName", lokasi: null },
+  wakil_sah: { kontrak: "wakilSahName", lokasi: "wakilSahName" },
+  team_leader: { kontrak: "teamLeaderName", lokasi: null },
+  co_team_leader: { kontrak: "coTeamLeaderName", lokasi: "coTeamLeaderName" },
+  pengawas_lapangan: { kontrak: "supervisorName", lokasi: "supervisorName" },
 };
 
 const kosong = (v: string | null | undefined) => !v || v.trim() === "";
-
-function statusDari(nilaiMarlin: string | null, kawal: Personel | null): StatusUsulan {
-  if (!kawal || kosong(kawal.nama)) return "kawal_kosong";
-  if (kosong(nilaiMarlin)) return "marlin_kosong";
-  return kunciNama(nilaiMarlin) === kunciNama(kawal.nama) ? "sama" : "beda";
-}
 
 /** Kunci orang: user id Kawal; tanpa user id, kunci namanya. */
 export function kunciOrang(p: { userId: number | null; nama: string | null }): string {
   return p.userId != null ? `id:${p.userId}` : `nama:${kunciNama(p.nama)}`;
 }
 
-function nilaiKontrak(kontrak: KontrakPersonel, peran: PeranKawal): string | null {
-  return peran === "ppk" ? kontrak.ppkName : peran === "team_leader" ? kontrak.teamLeaderName : null;
-}
-
-/** Nilai EFEKTIF lokasi menurut aturan blok penanda tangan (DECISIONS 409). */
-function nilaiLokasi(
+/** Nilai EFEKTIF lokasi menurut aturan blok penanda tangan (DECISIONS 409) – sama dengan cetakan. */
+export function nilaiEfektif(
   kontrak: KontrakPersonel,
   lokasi: LokasiPersonel,
   peran: PeranKawal,
 ): { nilai: string | null; asal: "lokasi" | "kontrak" | "belum diisi" } {
+  if (peran === "ppk") return { nilai: kontrak.ppkName, asal: kosong(kontrak.ppkName) ? "belum diisi" : "kontrak" };
+  if (peran === "team_leader") {
+    return { nilai: kontrak.teamLeaderName, asal: kosong(kontrak.teamLeaderName) ? "belum diisi" : "kontrak" };
+  }
   if (peran === "wakil_sah") {
     const l = { wakilSahName: lokasi.wakilSahName, wakilSahNip: null, wakilSahTtdKey: null };
     const k = { wakilSahName: kontrak.wakilSahName, wakilSahNip: null, wakilSahTtdKey: null };
@@ -120,106 +98,76 @@ function nilaiLokasi(
   return { nilai: pilihPengawas(l, k).nama, asal: asalPengawas(l, k) };
 }
 
-/**
- * Bandingkan personel satu kontrak dengan Kawal. Hanya lokasi yang punya data
- * personel Kawal (`kawal` tidak null) yang ikut. Urutan: tingkat kontrak dulu,
- * lalu per lokasi menurut urutan `pasangan`.
- */
-export function bandingkanPersonel(kontrak: KontrakPersonel, pasangan: PasanganPersonel[]): Usulan[] {
-  const ada = pasangan.filter((p): p is PasanganPersonel & { kawal: PersonelKawal } => p.kawal !== null);
-  if (ada.length === 0) return [];
-  const hasil: Usulan[] = [];
+export type TulisPersonel =
+  /** Isi medan kontrak. `kosongkanLokasi` = penimpaan lokasi yang menyebut orang lain untuk peran ini. */
+  | { tingkat: "kontrak"; peran: PeranKawal; nama: string; userIdKawal: number | null; kosongkanLokasi: string[] }
+  | { tingkat: "lokasi"; peran: PeranKawal; locationId: string; nama: string; userIdKawal: number | null };
 
-  for (const peran of ["ppk", "team_leader"] as const) {
+export type RencanaIsiPaket = {
+  tulis: TulisPersonel[];
+  /** Peran tingkat kontrak (PPK, TL) yang tidak seragam antar lokasi – tidak ditebak. */
+  tidakSeragam: { peran: PeranKawal; sebaran: { nama: string; lokasi: string[] }[] }[];
+};
+
+/** Nama paling lengkap untuk satu orang (mis. yang bergelar) – dipakai di blok tanda tangan. */
+function namaTerlengkap(daftar: Personel[]): string {
+  return daftar.map((p) => p.nama!).sort((a, b) => b.length - a.length || a.localeCompare(b))[0]!;
+}
+
+/**
+ * Susun penulisan "Isi dari Kawal" untuk SATU kontrak. Hanya lokasi yang punya
+ * data personel Kawal yang ikut. Murni.
+ */
+export function rencanaIsiPaket(kontrak: KontrakPersonel, pasangan: PasanganPersonel[]): RencanaIsiPaket {
+  const ada = pasangan.filter((p): p is PasanganPersonel & { kawal: PersonelKawal } => p.kawal !== null);
+  const hasil: RencanaIsiPaket = { tulis: [], tidakSeragam: [] };
+
+  for (const peran of PERAN_KAWAL) {
     const kunci = PETA_PERAN_KAWAL[peran].kunci;
-    const nilaiMarlin = nilaiKontrak(kontrak, peran);
-    const kelompok = new Map<string, { p: Personel; lokasi: string[] }>();
-    for (const { lokasi, kawal } of ada) {
-      const p = kawal[kunci];
-      if (kosong(p.nama)) continue;
-      const k = kunciOrang(p);
-      const g = kelompok.get(k) ?? { p, lokasi: [] };
-      g.lokasi.push(lokasi.name);
-      kelompok.set(k, g);
+    const medan = MEDAN_PERAN[peran];
+    const perOrang = new Map<string, { orang: Personel[]; lokasi: PasanganPersonel[] }>();
+    for (const p of ada) {
+      const o = p.kawal[kunci];
+      if (kosong(o.nama)) continue;
+      const k = kunciOrang(o);
+      const g = perOrang.get(k) ?? { orang: [], lokasi: [] };
+      g.orang.push(o);
+      g.lokasi.push(p);
+      perOrang.set(k, g);
     }
-    const dasar = { peran, tingkat: "kontrak" as const, contractId: kontrak.id, locationId: null, nilaiMarlin, asalMarlin: null };
-    if (kelompok.size > 1) {
-      hasil.push({
-        ...dasar,
-        nilaiKawal: null,
-        keteranganKawal: null,
-        userIdKawal: null,
-        status: "tidak_seragam",
-        sebaran: [...kelompok.values()].map((g) => ({ userId: g.p.userId, nama: g.p.nama!, lokasi: g.lokasi })),
+    if (perOrang.size === 0) continue;
+
+    if (perOrang.size === 1) {
+      // Seragam → isi di kontrak.
+      const g = [...perOrang.values()][0]!;
+      const nama = namaTerlengkap(g.orang);
+      const kosongkanLokasi = medan.lokasi
+        ? pasangan
+            .filter((p) => !kosong(p.lokasi[medan.lokasi!]) && kunciNama(p.lokasi[medan.lokasi!]) !== kunciNama(nama))
+            .map((p) => p.lokasi.id)
+        : [];
+      const kontrakSama = kunciNama(kontrak[medan.kontrak]) === kunciNama(nama);
+      if (!kontrakSama || kosongkanLokasi.length) {
+        hasil.tulis.push({ tingkat: "kontrak", peran, nama, userIdKawal: g.orang[0]!.userId, kosongkanLokasi });
+      }
+      continue;
+    }
+
+    if (!medan.lokasi) {
+      hasil.tidakSeragam.push({
+        peran,
+        sebaran: [...perOrang.values()].map((g) => ({ nama: namaTerlengkap(g.orang), lokasi: g.lokasi.map((p) => p.lokasi.name) })),
       });
       continue;
     }
-    const satu = [...kelompok.values()][0]?.p ?? null;
-    hasil.push({
-      ...dasar,
-      nilaiKawal: satu?.nama ?? null,
-      keteranganKawal: satu?.keterangan ?? null,
-      userIdKawal: satu?.userId ?? null,
-      status: statusDari(nilaiMarlin, satu),
-      sebaran: [],
-    });
-  }
-
-  for (const { lokasi, kawal } of ada) {
-    for (const peran of ["wakil_sah", "co_team_leader", "pengawas_lapangan"] as const) {
-      const p = kawal[PETA_PERAN_KAWAL[peran].kunci];
-      const { nilai, asal } = nilaiLokasi(kontrak, lokasi, peran);
-      hasil.push({
-        peran,
-        tingkat: "lokasi",
-        contractId: kontrak.id,
-        locationId: lokasi.id,
-        nilaiMarlin: nilai,
-        asalMarlin: asal,
-        nilaiKawal: p.nama,
-        keteranganKawal: p.keterangan,
-        userIdKawal: p.userId,
-        status: statusDari(nilai, p),
-        sebaran: [],
-      });
+    // Tidak seragam → isi per lokasi, hanya yang orangnya beda dari nilai efektif.
+    for (const g of perOrang.values()) {
+      const nama = namaTerlengkap(g.orang);
+      for (const p of g.lokasi) {
+        if (kunciNama(nilaiEfektif(kontrak, p.lokasi, peran).nilai) === kunciNama(nama)) continue;
+        hasil.tulis.push({ tingkat: "lokasi", peran, locationId: p.lokasi.id, nama, userIdKawal: g.orang[0]!.userId });
+      }
     }
   }
   return hasil;
-}
-
-/** Keputusan yang sudah diambil orang (baris `KawalPersonelKeputusan`). */
-export type KeputusanPersonel = {
-  peran: string;
-  contractId: string | null;
-  locationId: string | null;
-  userIdKawal: number | null;
-  namaKawal: string;
-  keputusan: string;
-  createdAt: Date;
-};
-
-const sasaran = (u: { tingkat?: string; contractId: string | null; locationId: string | null }) =>
-  u.locationId ? `l:${u.locationId}` : `k:${u.contractId}`;
-
-/**
- * Usulan yang PERNAH ditolak untuk orang Kawal yang sama tidak diajukan lagi.
- * Yang berlaku keputusan TERBARU per (peran, sasaran, orang Kawal); orang Kawal
- * yang berganti = usulan baru, muncul lagi.
- */
-export function tandaiDitolak<T extends Usulan>(usulan: T[], keputusan: KeputusanPersonel[]): (T & { ditolak: boolean })[] {
-  const terbaru = new Map<string, KeputusanPersonel>();
-  for (const k of [...keputusan].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-    terbaru.set(`${k.peran}|${sasaran(k)}|${kunciOrang({ userId: k.userIdKawal, nama: k.namaKawal })}`, k);
-  }
-  return usulan.map((u) => {
-    const k = u.nilaiKawal
-      ? terbaru.get(`${u.peran}|${sasaran(u)}|${kunciOrang({ userId: u.userIdKawal, nama: u.nilaiKawal })}`)
-      : undefined;
-    return { ...u, ditolak: k?.keputusan === "ditolak" };
-  });
-}
-
-/** Usulan yang perlu tindakan orang: beda atau belum diisi, dan belum ditolak. */
-export function perluTindakan(u: { status: StatusUsulan; ditolak: boolean }): boolean {
-  return !u.ditolak && (u.status === "beda" || u.status === "marlin_kosong");
 }
