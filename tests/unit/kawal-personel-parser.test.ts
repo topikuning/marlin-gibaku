@@ -120,10 +120,13 @@ describe("parser: personel dari respons 2026-11-29", () => {
     expect(r.baris[1]!.adendum.ada).toBe(false);
   });
 
-  it("kontrak pengawas dan adendum", () => {
+  it("adendum terbaca; kontrak konsultan TIDAK dibaca (DECISIONS 810)", () => {
     const r = parseResponsKawal(respons());
     if (!r.ok) throw new Error(r.masalah.join(" "));
-    expect(r.baris[0]!.kontrakPengawas).toEqual({ nomor: "KONSULTAN/CONTOH/1", nilai: 12_500_000_000n });
+    // Kontrak konsultan bukan urusan MARLIN (DECISIONS 810): tidak dibaca sama sekali.
+    expect(r.baris[0]).not.toHaveProperty("kontrakPengawas");
+    expect(serialisasi(r)).not.toContain("KONSULTAN/CONTOH/1");
+    expect(serialisasi(r)).not.toContain("12500000000");
     expect(r.baris[0]!.adendum).toEqual({ ada: true, label: "Adendum 1", tanggal: "2026-10-05" });
   });
 
@@ -180,7 +183,6 @@ describe("parser: field personel OPSIONAL", () => {
     expect(p.pengawas).toMatchObject({ nama: PERSONEL_LAMA.nama, userId: 4242, wa: "6281277770003" });
     expect(p.pengawasPusat).toEqual({ userId: null, nama: null, keterangan: null, wa: null });
     expect(r.baris[0]!.adendum).toEqual({ ada: false, label: null, tanggal: "2026-09-01" });
-    expect(r.baris[0]!.kontrakPengawas).toEqual({ nomor: null, nilai: 250_000_000n });
     const c = r.catatan.join(" ");
     expect(c).toMatch(/tidak ada di respons/);
     expect(c).toContain("pengawas_pusat");

@@ -235,9 +235,7 @@ export const RUTE_BUKAN_WILAYAH: Record<string, string> = {
   "kawal/pencocokan":
     "Memasangkan lokasi Kawal KNMP dengan lokasi MARLIN – keputusan pemetaan, bukan keadaan pekerjaan. " +
     "Data Kawal sendiri rujukan, bukan angka resmi (DECISIONS 689/690).",
-  "kawal/personel":
-    "Usulan penanda tangan dari personel Kawal KNMP – rujukan yang ditinjau orang, bukan keadaan pekerjaan " +
-    "(DECISIONS 808).",
+  "kawal/personel": "Pengalih lama ke /kawal (DECISIONS 811) – tidak punya isi sendiri.",
   "kontak-wa": "Pengaturan kanal WhatsApp – konfigurasi, bukan data pekerjaan.",
   lampiran: "Kurasi lampiran WhatsApp masuk – tahap sebelum data jadi dokumen/laporan.",
   "laporan-wa": "Riwayat kiriman WhatsApp – jejak pengiriman, bukan keadaan pekerjaan.",

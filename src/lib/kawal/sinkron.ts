@@ -43,7 +43,7 @@ function tanggalDb(s: string | null): Date | null {
  * (DECISIONS 808), jadi nomor yang berganti tidak membuat snapshot baru yang
  * isinya sama – kontaknya tetap diperbarui tiap putaran berhasil.
  *
- * Sejak 808 isinya bertambah (personel, kontrak pengawas, adendum), jadi
+ * Sejak 808 isinya bertambah (personel, adendum), jadi
  * putaran pertama setelah rilis selalu membuat snapshot baru. Itu benar.
  */
 export function hashIsi(baris: BarisKawal[]): string {
@@ -113,8 +113,6 @@ function dataLokasi(b: BarisKawal) {
     direkturUserId: b.personel.direktur.userId,
     direkturNama: b.personel.direktur.nama,
     pengawasanMentah: b.personel.pengawasanMentah,
-    noKontrakPengawas: b.kontrakPengawas.nomor,
-    nilaiKontrakPengawas: b.kontrakPengawas.nilai,
     adaAdendum: b.adendum.ada,
     labelAdendum: b.adendum.label,
     tglAdendum: tanggalDb(b.adendum.tanggal),

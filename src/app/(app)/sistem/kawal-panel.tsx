@@ -157,7 +157,7 @@ function LaporanUji({ laporan }: { laporan: LaporanUjiKawal }) {
           ) : null}
           {bentuk.jumlahBaris != null ? (
             <p className="text-ink-muted">
-              Personel, kontrak pengawas, dan adendum:{" "}
+              Personel dan adendum:{" "}
               {bentuk.opsionalHilang.length
                 ? `${bentuk.opsionalHilang.length} field tidak ada (${bentuk.opsionalHilang.join(", ")}) – dianggap kosong, sinkron progres tetap jalan.`
                 : "semua field ada."}

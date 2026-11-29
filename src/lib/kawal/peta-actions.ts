@@ -24,7 +24,7 @@ function galat(err: unknown): KawalAksiState {
 }
 
 function segarkan() {
-  revalidatePath("/kawal/pencocokan");
+  revalidatePath("/kawal");
   revalidatePath("/sistem");
 }
 
@@ -260,7 +260,6 @@ export async function ambangKawalAction(_prev: KawalAksiState, formData: FormDat
     await setAmbangKawal(p.data);
     await audit(user.id, "kawal.ambang", "system", null, { sebelum, sesudah: p.data });
     revalidatePath("/kawal");
-    revalidatePath("/kawal/pencocokan");
     revalidatePath("/perlu-tindakan");
     return {
       success: `Ambang disimpan: tinggi ${formatAmbangPp(p.data.tinggiPp)}, kritis ${formatAmbangPp(p.data.kritisPp)}.`,

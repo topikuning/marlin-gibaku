@@ -15,7 +15,6 @@ import {
   SARAN_ARAH,
   TONE_TINGKAT,
 } from "@/lib/kawal/compare";
-import { PETA_PERAN_KAWAL } from "@/lib/kawal/peran";
 import { kawalUntukLokasi, kontakPengawasUntukLokasi, ringkasSinkronKawal } from "@/lib/kawal/queries";
 import { perSaranaKawal } from "@/lib/kawal/sarana";
 import { LABEL_ASAL, type BarisSarana, type KelompokMarlin } from "@/lib/kawal/sarana-cocok";
@@ -149,7 +148,7 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
         }
         action={
           bolehAtur ? (
-            <ButtonLink href="/kawal/pencocokan" variant="secondary">
+            <ButtonLink href="/kawal?tab=pencocokan" variant="secondary">
               Buka pencocokan
             </ButtonLink>
           ) : undefined
@@ -166,15 +165,6 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
   const bolehSimpanKontak = can(user.role, "wa.chat");
   const kurvaKontrak = kurvaKontrakRujukan(k.kurvaKontrakKumulatif, k.maxWeeks);
   const personel = k.personel;
-  const barisPersonel = personel
-    ? [
-        { label: PETA_PERAN_KAWAL.ppk.label, p: personel.ppk },
-        { label: PETA_PERAN_KAWAL.wakil_sah.label, p: personel.wakilSah },
-        { label: PETA_PERAN_KAWAL.team_leader.label, p: personel.pengawasPusat },
-        { label: PETA_PERAN_KAWAL.co_team_leader.label, p: personel.pengawasWilayah },
-        { label: PETA_PERAN_KAWAL.pengawas_lapangan.label, p: personel.pengawas },
-      ]
-    : [];
   const catatan = [
     { judul: "Kondisi umum", isi: k.remarkKondisiUmum },
     { judul: "Hambatan", isi: k.remarkHambatan },
@@ -315,7 +305,6 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
         </CardBody>
       </Card>
 
-
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader
@@ -356,46 +345,14 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
                 ))}
               </ul>
             )}
+            {personel?.pengawasanMentah ? (
+              <p className="mt-2 text-[13px] text-ink-muted">
+                Pengawasan (Kawal): <span className="text-ink">{personel.pengawasanMentah}</span>
+              </p>
+            ) : null}
           </CardBody>
         </Card>
 
-        <Card>
-          <CardHeader
-            title="Personel menurut Kawal"
-            subtitle="Rujukan saja. Penanda tangan dokumen MARLIN tidak berubah sampai usulannya diterima."
-            action={
-              bolehAtur && personel ? (
-                <ButtonLink href="/kawal/personel" variant="secondary">
-                  Lihat usulan
-                </ButtonLink>
-              ) : undefined
-            }
-          />
-          <CardBody>
-            {!personel ? (
-              <p className="text-sm text-ink-muted">Muncul setelah sinkron Kawal berikutnya.</p>
-            ) : (
-              <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-                {barisPersonel.map(({ label, p }) => (
-                  <div key={label}>
-                    <dt className="text-xs font-medium text-ink-muted">{label}</dt>
-                    <dd className="text-ink">
-                      {p.nama ?? "–"}
-                      {p.keterangan ? <span className="ml-1.5 text-ink-muted">({p.keterangan})</span> : null}
-                    </dd>
-                  </div>
-                ))}
-                <div>
-                  <dt className="text-xs font-medium text-ink-muted">Pengawasan (Kawal)</dt>
-                  <dd className="text-ink">{personel.pengawasanMentah ?? "–"}</dd>
-                </div>
-              </dl>
-            )}
-          </CardBody>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader title="Catatan pengawas di Kawal" subtitle="Ditulis pengawas KKP, apa adanya." />
           <CardBody>
@@ -440,18 +397,6 @@ export default async function KawalLokasiPage({ params }: { params: Promise<{ sl
                 <div>
                   <dt className="text-xs font-medium text-ink-muted">Nilai lokasi di Kawal</dt>
                   <dd className="text-ink">{k.nilaiLokasi != null ? formatRupiahShort(k.nilaiLokasi) : "–"}</dd>
-                </div>
-              ) : null}
-              <div>
-                <dt className="text-xs font-medium text-ink-muted">Kontrak konsultan pengawas</dt>
-                <dd className="text-ink">{k.kontrakPengawas.nomor ?? "–"}</dd>
-              </div>
-              {lihatUang ? (
-                <div>
-                  <dt className="text-xs font-medium text-ink-muted">Nilai kontrak pengawas di Kawal</dt>
-                  <dd className="text-ink">
-                    {k.kontrakPengawas.nilai != null ? formatRupiahShort(k.kontrakPengawas.nilai) : "–"}
-                  </dd>
                 </div>
               ) : null}
               <div className="sm:col-span-2">

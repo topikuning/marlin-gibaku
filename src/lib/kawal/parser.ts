@@ -23,7 +23,7 @@ import { PETA_PERAN_KAWAL, PERAN_PENGAWAS } from "./peran";
  *   bukan angka sama sekali disimpan kosong dan DICATAT (DECISIONS 700). Field
  *   itu tidak dipakai di layar mana pun, dan satu sarana dari 893 tidak boleh
  *   menahan seluruh 96 lokasi.
- * - PERSONEL, kontrak pengawas, dan adendum (DECISIONS 808) dibaca LONGGAR:
+ * - PERSONEL dan adendum (DECISIONS 808) dibaca LONGGAR:
  *   hilang atau tipenya aneh = kosong + catatan, tidak pernah menahan sinkron
  *   progres. Nomor HP hanya dari daftar putih tiga peran pengawas
  *   (`FIELD_WA_DIAMBIL`); field `no_hp*` lain – termasuk yang baru muncul kelak
@@ -114,7 +114,6 @@ export type BarisKawal = {
   remarkSaranInstruksi: string | null;
   sarana: SaranaKawal[];
   personel: PersonelKawal;
-  kontrakPengawas: { nomor: string | null; nilai: bigint | null };
   adendum: { ada: boolean; label: string | null; tanggal: string | null };
 };
 
@@ -444,7 +443,7 @@ const bentukBaris = z.object({
   ...kolomKurva,
 });
 
-type BarisInti = Omit<BarisKawal, "personel" | "kontrakPengawas" | "adendum">;
+type BarisInti = Omit<BarisKawal, "personel" | "adendum">;
 
 const baris = bentukBaris.transform((b, ctx): BarisInti => {
   if (b.id === null) {
@@ -500,7 +499,7 @@ const baris = bentukBaris.transform((b, ctx): BarisInti => {
   };
 });
 
-/* ── Personel, kontrak pengawas, adendum (DECISIONS 808) ──────────────────── */
+/* ── Personel dan adendum (DECISIONS 808; kontrak konsultan dibuang, 810) ──── */
 
 const spasiTunggal = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -686,17 +685,6 @@ function adendumKawal(mentah: Record<string, unknown>, lacak: Lacak): BarisKawal
   return { ada, label: teksLonggar(mentah, "latest_adendum_label", lacak), tanggal: tanggalAdendum };
 }
 
-function kontrakPengawasKawal(mentah: Record<string, unknown>, lacak: Lacak): BarisKawal["kontrakPengawas"] {
-  let nilai: bigint | null = null;
-  if (!("nilai_kontrak_pengawas" in mentah)) tambah(lacak.hilang, "nilai_kontrak_pengawas");
-  else {
-    const r = rupiah.safeParse(mentah.nilai_kontrak_pengawas);
-    if (r.success) nilai = r.data;
-    else tambah(lacak.aneh, "nilai_kontrak_pengawas");
-  }
-  return { nomor: teksLonggar(mentah, "no_kontrak_pengawas", lacak), nilai };
-}
-
 /** `kurva_kontrak_kumulatif`: teks angka dipisah koma (bentuk 2026-11-29), daftar, atau teks JSON. */
 function kurvaKontrakKawal(mentah: Record<string, unknown>, lacak: Lacak): (number | null)[] {
   const field = "kurva_kontrak_kumulatif";
@@ -733,9 +721,9 @@ function catatanPersonel(lacak: Lacak, jumlahBaris: number): string[] {
       .join(", ");
   const hasil: string[] = [];
   if (lacak.hilang.size)
-    hasil.push(`Field personel/kontrak tidak ada di respons: ${sebut(lacak.hilang)} – dianggap kosong, sinkron progres tetap jalan.`);
+    hasil.push(`Field personel/adendum tidak ada di respons: ${sebut(lacak.hilang)} – dianggap kosong, sinkron progres tetap jalan.`);
   if (lacak.aneh.size)
-    hasil.push(`Isi field personel/kontrak tidak bisa dipakai: ${sebut(lacak.aneh)} – disimpan kosong.`);
+    hasil.push(`Isi field personel/adendum tidak bisa dipakai: ${sebut(lacak.aneh)} – disimpan kosong.`);
   return hasil;
 }
 
@@ -851,7 +839,6 @@ export function parseResponsKawal(body: unknown): HasilParse {
       ...r.data,
       kurva: { ...r.data.kurva, kontrakKumulatif: kurvaKontrakKawal(mentah, lacak) },
       personel: personelKawal(mentah, lacak),
-      kontrakPengawas: kontrakPengawasKawal(mentah, lacak),
       adendum: adendumKawal(mentah, lacak),
     });
     catatan.push(...longgar.catatan);

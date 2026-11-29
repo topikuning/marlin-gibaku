@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Banner, ButtonLink, Card, CardBody, CardHeader, KpiCard, PageHeader } from "@/components/ui";
+import { Banner, Card, CardBody, KpiCard, PageHeader, SubTabs, type SubTabItem } from "@/components/ui";
 import { accessibleLocationIds, requireUser } from "@/lib/auth/session";
 import { requireCapabilityPage } from "@/lib/auth/page-guard";
 import { can } from "@/lib/authz";
@@ -15,49 +15,132 @@ import {
   labelTingkat,
   TONE_TINGKAT,
 } from "@/lib/kawal/compare";
-import { kawalUntukLokasi, ringkasSinkronKawal } from "@/lib/kawal/queries";
-import { getAmbangKawal } from "@/lib/kawal/setelan";
+import { dataPencocokanKawal, kawalUntukLokasi, ringkasSinkronKawal } from "@/lib/kawal/queries";
+import { akunKawalSiap, getAkunKawalTampil, getAmbangKawal } from "@/lib/kawal/setelan";
+import { FormAmbang, TombolSinkron, UmpanBalikKawal } from "./pencocokan-client";
 import { PerbandinganGrid, type BarisKawal } from "./perbandingan-grid";
+import { TabPencocokan } from "./tab-pencocokan";
 
 export const metadata: Metadata = { title: "Kawal KNMP" };
 export const dynamic = "force-dynamic";
 
-/**
- * PORTOFOLIO PEMBANDING KAWAL KNMP (DECISIONS 691): semua lokasi yang boleh
- * dilihat, progres MARLIN saat ini vs progres Kawal dari tarikan terbaru,
- * diurut dari selisih terbesar. Data Kawal = rujukan, bukan angka resmi.
- */
-export default async function KawalPage({ searchParams }: { searchParams: Promise<{ pengawas?: string }> }) {
-  const user = await requireUser();
-  const saringPengawas = (await searchParams).pengawas?.trim() || null;
-  requireCapabilityPage(user.role, "kawal.view");
-  const scope = await accessibleLocationIds(user);
+type Tab = "perbandingan" | "pencocokan";
 
+/**
+ * KAWAL KNMP – SATU HALAMAN (DECISIONS 810).
+ *
+ * Teguran user 2026-11-29: *"apa gunanya masuk pencocokan lokasi, lalu menu lagi
+ * usulan personel, kegoblokan ux macam apa ini. rombak total UX mu, terlalu
+ * ribet"*. Sekarang tab di sini dengan ANGKA yang perlu dikerjakan, dan sinkron
+ * di kepala halaman. Penanda tangan dari Kawal diisi sekali klik di paket
+ * (DECISIONS 811), bukan di halaman ini.
+ *
+ * Data Kawal = rujukan dari aplikasi pengawas KKP, bukan angka resmi.
+ */
+export default async function KawalPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const user = await requireUser();
+  requireCapabilityPage(user.role, "kawal.view");
+  const sp = await searchParams;
+  const kelola = can(user.role, "kawal.manage");
+  const tab: Tab = kelola && sp.tab === "pencocokan" ? "pencocokan" : "perbandingan";
+
+  const [sinkron, ambang, akun, pencocokan] = await Promise.all([
+    ringkasSinkronKawal(),
+    getAmbangKawal(),
+    kelola ? getAkunKawalTampil() : Promise.resolve(null),
+    kelola ? dataPencocokanKawal(user.orgId) : Promise.resolve(null),
+  ]);
+  const tabs: SubTabItem[] = [
+    { key: "perbandingan", label: "Perbandingan progres", labelPendek: "Progres", href: "/kawal" },
+    ...(kelola
+      ? [
+          {
+            key: "pencocokan",
+            label: "Pencocokan lokasi",
+            labelPendek: "Pencocokan",
+            href: "/kawal?tab=pencocokan",
+            badge: pencocokan?.antrean.length || undefined,
+          },
+        ]
+      : []),
+  ];
+
+  const t = sinkron.terakhir;
+  const statusSinkron = !t
+    ? "Belum pernah sinkron."
+    : t.outcome === "gagal"
+      ? `Sinkron ${formatTanggalWaktu(t.startedAt)} gagal.`
+      : t.outcome === "berjalan"
+        ? `Sinkron sedang berjalan sejak ${formatTanggalWaktu(t.startedAt)}.`
+        : `Tarikan terakhir ${formatTanggalWaktu(t.startedAt)}. Otomatis tiap pagi 06.13 WIB.`;
+
+  return (
+    <UmpanBalikKawal>
+        <div className="space-y-4">
+          <PageHeader
+            title="Kawal KNMP"
+            description="Progres menurut Kawal KNMP dibandingkan dengan MARLIN. Pembanding, bukan angka resmi."
+          />
+
+          <div className="flex flex-wrap items-start justify-between gap-3 text-[13px]">
+            <p className={t?.outcome === "gagal" ? "text-danger" : "text-ink-muted"}>{statusSinkron}</p>
+            {kelola && akun ? <TombolSinkron bisa={akunKawalSiap(akun)} /> : null}
+          </div>
+          {kelola && akun && !akunKawalSiap(akun) ? (
+            <Banner
+              tone="warning"
+              title="Akun Kawal belum diisi"
+              description={
+                can(user.role, "system.manage")
+                  ? "Isi alamat dan cookie atau akun Kawal di Sistem › Integrasi › Kawal KNMP."
+                  : "Minta Super Admin mengisi akun Kawal di Sistem › Integrasi › Kawal KNMP."
+              }
+            />
+          ) : null}
+          {t?.outcome === "gagal" && t.error ? <Banner tone="error" title="Sinkron terakhir gagal" description={t.error} /> : null}
+          {t && t.outcome !== "gagal" && t.catatan ? (
+            <Banner tone="warning" title="Sinkron berhasil, dengan catatan dari data Kawal" description={t.catatan} />
+          ) : null}
+
+          <Card>
+            {tabs.length > 1 ? <SubTabs items={tabs} active={tab} label="Bagian Kawal KNMP" /> : null}
+            <CardBody>
+              {tab === "pencocokan" && pencocokan ? (
+                <TabPencocokan data={pencocokan} />
+              ) : (
+                <TabPerbandingan userOrg={user} ambang={ambang} kelola={kelola} berhasilTerakhir={sinkron.berhasilTerakhir} />
+              )}
+            </CardBody>
+          </Card>
+        </div>
+    </UmpanBalikKawal>
+  );
+}
+
+/** Portofolio: progres MARLIN vs Kawal per lokasi yang boleh dilihat (DECISIONS 691). */
+async function TabPerbandingan({
+  userOrg,
+  ambang,
+  kelola,
+  berhasilTerakhir,
+}: {
+  userOrg: Awaited<ReturnType<typeof requireUser>>;
+  ambang: Awaited<ReturnType<typeof getAmbangKawal>>;
+  kelola: boolean;
+  berhasilTerakhir: Date | null;
+}) {
+  const scope = await accessibleLocationIds(userOrg);
   const lokasiSemua = await db.location.findMany({
-    where: { package: { orgId: user.orgId }, ...(scope === null ? {} : { id: { in: scope } }) },
+    where: { package: { orgId: userOrg.orgId }, ...(scope === null ? {} : { id: { in: scope } }) },
     select: { id: true, name: true, slug: true, regency: true, package: { select: { name: true } } },
     orderBy: { name: "asc" },
   });
-  const arsip = can(user.role, "location_scope.archive")
+  const arsip = can(userOrg.role, "location_scope.archive")
     ? new Set<string>()
     : await idLokasiDiarsipkan(lokasiSemua.map((l) => l.id));
   const lokasi = lokasiSemua.filter((l) => !arsip.has(l.id));
-
-  const [kawalPer, sinkron, ambang] = await Promise.all([
-    kawalUntukLokasi(lokasi.map((l) => l.id)),
-    ringkasSinkronKawal(),
-    getAmbangKawal(),
-  ]);
-  const semuaBerpasangan = lokasi.filter((l) => kawalPer.has(l.id));
-  // Kontrak konsultan pengawas menurut Kawal (DECISIONS 808) – pengelompokan rujukan saja.
-  const kontrakPengawas = new Map<string, number>();
-  for (const l of semuaBerpasangan) {
-    const n = kawalPer.get(l.id)!.kontrakPengawas.nomor;
-    if (n) kontrakPengawas.set(n, (kontrakPengawas.get(n) ?? 0) + 1);
-  }
-  const berpasangan = saringPengawas
-    ? semuaBerpasangan.filter((l) => kawalPer.get(l.id)!.kontrakPengawas.nomor === saringPengawas)
-    : semuaBerpasangan;
+  const kawalPer = await kawalUntukLokasi(lokasi.map((l) => l.id));
+  const berpasangan = lokasi.filter((l) => kawalPer.has(l.id));
   const progresPer = await getLocationsProgress(berpasangan.map((l) => l.id));
 
   const rows: BarisKawal[] = berpasangan.map((l) => {
@@ -81,46 +164,22 @@ export default async function KawalPage({ searchParams }: { searchParams: Promis
           ? `ke-${k.weekNo}${k.lastActualWeek != null && k.lastActualWeek !== k.weekNo ? ` · isi s/d ${k.lastActualWeek}` : ""}`
           : "–",
       kontraktor: k.pelaksanaPct != null ? formatPct(k.pelaksanaPct, 2) : "–",
-      kontrakPengawas: k.kontrakPengawas.nomor ?? "–",
       adendumKawal: k.adendum.ada
         ? [k.adendum.label, k.adendum.tanggal ? formatTanggal(k.adendum.tanggal) : null].filter(Boolean).join(", ") || "ada"
         : "",
     };
   });
   rows.sort((a, b) => b.urutSelisih - a.urutSelisih || a.lokasi.localeCompare(b.lokasi));
-
   const kritis = rows.filter((r) => r.tone === "danger").length;
   const tinggi = rows.filter((r) => r.tone === "warning").length;
-  const tanpaPasangan = lokasi.length - semuaBerpasangan.length;
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Kawal KNMP"
-        description="Progres MARLIN dibandingkan dengan progres yang dicatat pengawas di Kawal KNMP. Pembanding, bukan angka resmi."
-        actions={
-          can(user.role, "kawal.manage") ? (
-            <ButtonLink href="/kawal/pencocokan" variant="secondary">
-              Pencocokan lokasi
-            </ButtonLink>
-          ) : undefined
-        }
-      />
-
-      {!sinkron.berhasilTerakhir ? (
-        <Banner
-          tone="warning"
-          title="Data Kawal belum pernah ditarik"
-          description="Sinkron berjalan otomatis setiap pagi."
-        />
+      {!berhasilTerakhir ? (
+        <Banner tone="warning" title="Data Kawal belum pernah ditarik" description="Sinkron berjalan otomatis setiap pagi." />
       ) : null}
-
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <KpiCard
-          label="Lokasi berpasangan"
-          value={rows.length}
-          sub={saringPengawas ? `kontrak konsultan ${saringPengawas}` : `dari ${lokasi.length} lokasi Anda`}
-        />
+        <KpiCard label="Lokasi berpasangan" value={rows.length} sub={`dari ${lokasi.length} lokasi Anda`} />
         <KpiCard
           label={`Selisih ≥ ${formatAmbangPp(ambang.kritisPp)}`}
           value={kritis}
@@ -133,48 +192,25 @@ export default async function KawalPage({ searchParams }: { searchParams: Promis
           sub="perlu diperhatikan"
           tone={tinggi ? "warning" : "default"}
         />
-        <KpiCard label="Belum berpasangan" value={tanpaPasangan} sub="belum ada padanannya di Kawal" />
+        <KpiCard label="Belum berpasangan" value={lokasi.length - berpasangan.length} sub="belum ada padanannya di Kawal" />
       </div>
-
-      <Card>
-        <CardHeader
-          title="Perbandingan per lokasi"
-          subtitle={
-            sinkron.berhasilTerakhir
-              ? `Tarikan terakhir ${formatTanggalWaktu(sinkron.berhasilTerakhir)}. Selisih = MARLIN − Kawal, diurut dari yang terbesar.`
-              : "Selisih = MARLIN − Kawal, diurut dari yang terbesar."
-          }
-        />
-        <CardBody className="space-y-3">
-          {kontrakPengawas.size > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 text-[13px]">
-              <span className="text-ink-muted">Kontrak konsultan (menurut Kawal):</span>
-              <ButtonLink href="/kawal" variant={saringPengawas ? "secondary" : "primary"}>
-                Semua
-              </ButtonLink>
-              {[...kontrakPengawas.entries()]
-                .sort(([a], [b]) => a.localeCompare(b, "id"))
-                .map(([nomor, n]) => (
-                  <ButtonLink
-                    key={nomor}
-                    href={`/kawal?pengawas=${encodeURIComponent(nomor)}`}
-                    variant={saringPengawas === nomor ? "primary" : "secondary"}
-                  >
-                    {nomor} ({n})
-                  </ButtonLink>
-                ))}
-            </div>
-          ) : null}
-          <PerbandinganGrid rows={rows} />
-          <p className="text-[13px] text-ink-muted">
-            <span className="text-ink">Kawal</span> = progres menurut pengawas KKP.{" "}
-            <span className="text-ink">Isian kontraktor</span> = angka yang diisi kontraktor sendiri di Kawal. Selisih
-            tidak selalu berarti salah lapor: Kawal membobot per sarana, MARLIN per item RAB. Jalur{" "}
-            <span className="text-ink">Relatif (Wakil Sah / Penyuluh)</span> belum ditampilkan karena angkanya di data
-            Kawal belum terbukti.
-          </p>
-        </CardBody>
-      </Card>
+      <PerbandinganGrid rows={rows} />
+      <p className="text-[13px] text-ink-muted">
+        Selisih = MARLIN − Kawal, diurut dari yang terbesar. <span className="text-ink">Kawal</span> = progres menurut
+        pengawas KKP; <span className="text-ink">Isian kontraktor</span> = angka yang diisi kontraktor sendiri di Kawal.
+        Selisih tidak selalu berarti salah lapor: Kawal membobot per sarana, MARLIN per item RAB.
+      </p>
+      {kelola ? (
+        <details>
+          <summary className="cursor-pointer text-[13px] text-primary">Atur ambang peringatan selisih</summary>
+          <div className="mt-2 space-y-2">
+            <p className="text-[13px] text-ink-muted">
+              Berlaku untuk halaman ini dan Perlu Tindakan. Dinilai dari besarnya selisih ke arah mana pun.
+            </p>
+            <FormAmbang tinggiPp={ambang.tinggiPp} kritisPp={ambang.kritisPp} />
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }

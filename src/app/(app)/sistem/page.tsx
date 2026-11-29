@@ -1108,7 +1108,7 @@ function KawalSinkronRingkas({ ringkas }: { ringkas: RingkasSinkron }) {
   return (
     <div className="space-y-1 border-t border-border pt-3 text-[13px]">
       <p className={t?.outcome === "gagal" ? "text-danger" : "text-ink-muted"}>{teks}</p>
-      <Link href="/kawal/pencocokan" className="text-primary">
+      <Link href="/kawal?tab=pencocokan" className="text-primary">
         Buka pencocokan lokasi Kawal ›
       </Link>
     </div>

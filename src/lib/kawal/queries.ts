@@ -250,8 +250,6 @@ export type KawalLokasiTerbaru = {
   sarana: SaranaKawalTampil[];
   /** Null = snapshot sebelum DECISIONS 808 (personel belum diambil). Tanpa nomor WA. */
   personel: PersonelKawal | null;
-  /** Kontrak KONSULTAN pengawas menurut Kawal – rujukan. */
-  kontrakPengawas: { nomor: string | null; nilai: bigint | null };
   /** `ada` null = snapshot sebelum 808. */
   adendum: { ada: boolean | null; label: string | null; tanggal: Date | null };
   /** `kurva_kontrak_kumulatif` – rujukan, tidak masuk calculation layer. */
@@ -306,8 +304,6 @@ export async function kawalUntukLokasi(locationIds: string[]): Promise<Map<strin
       remarkHambatan: true,
       remarkSaranInstruksi: true,
       kurva: true,
-      noKontrakPengawas: true,
-      nilaiKontrakPengawas: true,
       labelAdendum: true,
       tglAdendum: true,
       ...PILIH_PERSONEL_SNAPSHOT,
@@ -344,7 +340,6 @@ export async function kawalUntukLokasi(locationIds: string[]): Promise<Map<strin
       remarkHambatan: b.remarkHambatan,
       remarkSaranInstruksi: b.remarkSaranInstruksi,
       personel: personelDariSnapshot(b),
-      kontrakPengawas: { nomor: b.noKontrakPengawas, nilai: b.nilaiKontrakPengawas },
       adendum: { ada: b.adaAdendum, label: b.labelAdendum, tanggal: b.tglAdendum },
       kurvaKontrakKumulatif: deretKurva(b.kurva, "kontrakKumulatif"),
       kurvaRencanaKumulatif: deretKurva(b.kurva, "rencanaKumulatif"),
