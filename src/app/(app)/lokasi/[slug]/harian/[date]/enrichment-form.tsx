@@ -264,6 +264,11 @@ function BadanForm({
   const workerMap = new Map(report.workers.map((w) => [w.role, w.count]));
   const [materials, setMaterials] = useState<Row[]>(() => barisMaterial(report));
   const [equipment, setEquipment] = useState<Row[]>(() => barisAlat(report));
+  // "Tidak ada material masuk hari ini" (DECISIONS 814) – hanya ditawarkan
+  // selama belum ada material tersimpan; bila dicentang, baris material
+  // disembunyikan DAN dimatikan sehingga tidak ikut terkirim.
+  const [tanpaMaterial, setTanpaMaterial] = useState(report.tanpaMaterial);
+  const tawarkanTanpa = report.materials.length === 0;
 
   /*
    * LAYAR IKUT DATA SERVER BEGITU DATA ITU BERUBAH.
@@ -309,7 +314,7 @@ function BadanForm({
   }
 
   return (
-    <form action={formAction} className="space-y-4 rounded-lg border border-border bg-surface p-4 shadow-xs">
+    <form id="pelengkap" action={formAction} className="scroll-mt-36 space-y-4 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <h2 className="text-sm font-semibold text-ink">Pelengkap laporan KKP</h2>
       {state?.error ? <Banner tone="error" title={state.error} /> : null}
       {state?.success ? <Banner tone="success" title={state.success} /> : null}
@@ -396,7 +401,20 @@ function BadanForm({
       {/* Material masuk */}
       <fieldset hidden={report.noActivity} disabled={report.noActivity}>
         <legend className="mb-1.5 text-[13px] font-medium text-ink">Pemasukan bahan / material</legend>
-        <div className="space-y-2">
+        {tawarkanTanpa ? (
+          <label className="mb-2 flex cursor-pointer items-center gap-2 text-[13px] text-ink">
+            <input
+              type="checkbox"
+              name="tanpaMaterial"
+              value="1"
+              checked={tanpaMaterial}
+              onChange={(e) => setTanpaMaterial(e.target.checked)}
+              className="size-4 shrink-0"
+            />
+            Tidak ada material masuk hari ini
+          </label>
+        ) : null}
+        <fieldset hidden={tawarkanTanpa && tanpaMaterial} disabled={tawarkanTanpa && tanpaMaterial} className="space-y-2">
           {materials.map((row, idx) => (
             <div
               key={row.key}
@@ -467,7 +485,7 @@ function BadanForm({
             <Plus aria-hidden className="size-4" />
             Tambah material
           </Button>
-        </div>
+        </fieldset>
       </fieldset>
 
       {/* Peralatan */}

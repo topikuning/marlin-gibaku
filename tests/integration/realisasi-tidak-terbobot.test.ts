@@ -98,7 +98,7 @@ beforeAll(async () => {
     const d = await getOrCreateDraft(locationId, tanggal, user.id);
     await upsertItem(d.id, { rabNodeId: galian1.id, volumeDone: galian }, user.id);
     await upsertItem(d.id, { rabNodeId: batu1.id, volumeDone: batu }, user.id);
-    await submitReport(d.id, user.id);
+    await submitReport(d.id, user.id, { syaratPelengkap: false });
   }
   // Laporan DRAFT (belum dikirim) – tidak terhitung di progres, jadi tidak
   // boleh ikut disebut "tidak terbobot" juga.

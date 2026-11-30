@@ -370,7 +370,7 @@ export async function terapkanImporRekap(o: {
   const tetapDraft: { tanggal: string; sebab: string }[] = [];
   for (const [tanggal, reportId] of hasil.laporanBaru) {
     try {
-      await submitReport(reportId, o.userId);
+      await submitReport(reportId, o.userId, { syaratPelengkap: false }); // rekap volume lama: tanpa data tenaga/material (DECISIONS 814)
     } catch (e) {
       tetapDraft.push({ tanggal, sebab: e instanceof Error ? e.message : "gagal dikirim" });
     }

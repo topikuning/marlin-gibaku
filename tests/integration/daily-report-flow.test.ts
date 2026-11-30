@@ -130,13 +130,13 @@ describe("siklus laporan harian terpadu", () => {
 
   it("kirim → kembalikan (alasan) → kirim ulang → setujui → final + snapshot", async () => {
     const report = await getOrCreateDraft(locationId, dateKey, mandorId);
-    await submitReport(report.id, mandorId);
+    await submitReport(report.id, mandorId, { syaratPelengkap: false });
     await returnReport(report.id, "Volume tidak sesuai foto", smId);
     let r = await db.dailyReport.findUniqueOrThrow({ where: { id: report.id } });
     expect(r.status).toBe("perlu_koreksi");
 
     await upsertItem(report.id, { rabNodeId: nodeId, volumeDone: 2, notes: "dikoreksi" }, mandorId);
-    await submitReport(report.id, mandorId);
+    await submitReport(report.id, mandorId, { syaratPelengkap: false });
     await approveReport(report.id, smId);
     await finalizeReport(report.id, smId);
 
@@ -170,8 +170,8 @@ describe("siklus laporan harian terpadu", () => {
     await upsertItem(d2.id, { rabNodeId: nodeId, volumeDone: 60 }, mandorId);
     await upsertItem(d3.id, { rabNodeId: nodeId, volumeDone: 60 }, mandorId);
 
-    await submitReport(d2.id, mandorId); // 2 + 60 = 62 ≤ 100 → sah
-    await expect(submitReport(d3.id, mandorId)).rejects.toThrow(/melebihi RAB/i);
+    await submitReport(d2.id, mandorId, { syaratPelengkap: false }); // 2 + 60 = 62 ≤ 100 → sah
+    await expect(submitReport(d3.id, mandorId, { syaratPelengkap: false })).rejects.toThrow(/melebihi RAB/i);
 
     // Laporan kedua tetap draft — tidak setengah-terkirim.
     const after = await db.dailyReport.findUniqueOrThrow({ where: { id: d3.id }, select: { status: true } });
@@ -179,7 +179,7 @@ describe("siklus laporan harian terpadu", () => {
 
     // Setelah volumenya dikoreksi ke sisa yang sah, kirim ulang berhasil.
     await upsertItem(d3.id, { rabNodeId: nodeId, volumeDone: 38 }, mandorId); // 2+60+38 = 100
-    await submitReport(d3.id, mandorId);
+    await submitReport(d3.id, mandorId, { syaratPelengkap: false });
     // Bersih-bersih agar test lain tidak terpengaruh: kembalikan keduanya ke draft.
     const { returnReport } = await import("@/lib/daily-report/service");
     await returnReport(d2.id, "reset uji B1", smId);
@@ -193,7 +193,7 @@ describe("siklus laporan harian terpadu", () => {
       where: { locationId, reportDate: new Date("2026-07-01T00:00:00Z") },
     });
     expect(r.status).toBe("final");
-    await expect(submitReport(r.id, mandorId)).rejects.toThrow();
+    await expect(submitReport(r.id, mandorId, { syaratPelengkap: false })).rejects.toThrow();
     void report;
   });
 });

@@ -137,13 +137,13 @@ describe("mengirim laporan hari nihil", () => {
      * dan justru ambiguitas itu yang membuat data harian tidak berguna.
      */
     const r = await getOrCreateDraft(locationId, "2026-08-10", userId);
-    await expect(submitReport(r.id, userId)).rejects.toThrow(/masih kosong/i);
+    await expect(submitReport(r.id, userId, { syaratPelengkap: false })).rejects.toThrow(/masih kosong/i);
   });
 
   it("hari yang DINYATAKAN nihil bisa dikirim", async () => {
     const r = await getOrCreateDraft(locationId, "2026-08-11", userId);
     await setHariNihil(r.id, { nihil: true, alasan: "hujan", catatan: "deras sejak subuh" }, userId);
-    const hasil = await submitReport(r.id, userId);
+    const hasil = await submitReport(r.id, userId, { syaratPelengkap: false });
     expect(hasil.status).toBe("dikirim");
 
     const tersimpan = await db.dailyReport.findUniqueOrThrow({ where: { id: r.id } });
@@ -155,7 +155,7 @@ describe("mengirim laporan hari nihil", () => {
     const r = await getOrCreateDraft(locationId, "2026-08-12", userId);
     // Ditulis langsung ke DB — memodelkan data yang lolos lewat jalur lain.
     await db.dailyReport.update({ where: { id: r.id }, data: { noActivity: true } });
-    await expect(submitReport(r.id, userId)).rejects.toThrow(/sebab/i);
+    await expect(submitReport(r.id, userId, { syaratPelengkap: false })).rejects.toThrow(/sebab/i);
   });
 
   it("REGRESI: nihil ditolak bila sudah ada item pekerjaan", async () => {
@@ -218,7 +218,7 @@ describe("mengirim laporan hari nihil", () => {
       where: { id: r.id },
       data: { noActivity: true, noActivityReason: "hujan" },
     });
-    await expect(submitReport(r.id, userId)).rejects.toThrow(/tidak ada kegiatan/i);
+    await expect(submitReport(r.id, userId, { syaratPelengkap: false })).rejects.toThrow(/tidak ada kegiatan/i);
   });
 
   it("pernyataan nihil pada laporan yang SUDAH DISETUJUI ditolak", async () => {
@@ -230,7 +230,7 @@ describe("mengirim laporan hari nihil", () => {
      */
     const r = await getOrCreateDraft(locationId, "2026-08-19", userId);
     await setHariNihil(r.id, { nihil: true, alasan: "hujan" }, userId);
-    await submitReport(r.id, userId);
+    await submitReport(r.id, userId, { syaratPelengkap: false });
     await db.dailyReport.update({ where: { id: r.id }, data: { status: "disetujui" } });
 
     await expect(

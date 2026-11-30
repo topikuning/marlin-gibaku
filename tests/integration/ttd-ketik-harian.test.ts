@@ -118,7 +118,7 @@ beforeAll(async () => {
   });
   const lap = await getOrCreateDraft(locationId, HARI, mandorId);
   await upsertItem(lap.id, { rabNodeId: item.id, volumeDone: 5 }, mandorId);
-  await submitReport(lap.id, mandorId);
+  await submitReport(lap.id, mandorId, { syaratPelengkap: false });
   // Disetujui: hanya laporan disetujui/final yang bertanda tangan (DECISIONS 760),
   // jadi tanpa ini PDF tetap kosong dan uji "mati" lolos karena alasan yang salah.
   await approveReport(lap.id, pmId);

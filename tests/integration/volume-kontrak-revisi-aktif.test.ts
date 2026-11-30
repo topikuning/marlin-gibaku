@@ -92,7 +92,7 @@ beforeAll(async () => {
   nodeLamaId = r1.itemId;
   const lalu = await getOrCreateDraft(locationId, "2026-06-05", userId);
   await upsertItem(lalu.id, { rabNodeId: nodeLamaId, volumeDone: 50 }, userId);
-  await submitReport(lalu.id, userId);
+  await submitReport(lalu.id, userId, { syaratPelengkap: false });
 
   // Draft hari ini 40 m³ — masih sah terhadap kontrak lama (50 + 40 ≤ 100).
   const kini = await getOrCreateDraft(locationId, "2026-06-08", userId);
@@ -124,6 +124,6 @@ describe("draft yang dibuat SEBELUM adendum diaktifkan", () => {
 
   it("pengiriman DITOLAK karena melampaui kontrak yang berlaku", async () => {
     // 50 (counted) + 40 (hari ini) = 90 > 60. Terhadap kontrak LAMA 100 ia lolos.
-    await expect(submitReport(reportId, userId)).rejects.toThrow(/melebihi volume RAB|sisa 10|> RAB/i);
+    await expect(submitReport(reportId, userId, { syaratPelengkap: false })).rejects.toThrow(/melebihi volume RAB|sisa 10|> RAB/i);
   });
 });

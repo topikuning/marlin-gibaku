@@ -135,7 +135,7 @@ describe("mencatat (pelaksana)", () => {
 
     // Satu-satunya isi laporan adalah catatan → tetap bisa dikirim.
     await fotoUntuk(lap.id, c.id);
-    const terkirim = await submitReport(lap.id, userId);
+    const terkirim = await submitReport(lap.id, userId, { syaratPelengkap: false });
     expect(terkirim.status).toBe("dikirim");
     await expect(svc.catatLuarRab(lap.id, { uraian: "Bongkar pagar", satuan: "m", volume: 2 }, userId)).rejects.toThrow(
       /Draft atau Perlu Koreksi/,

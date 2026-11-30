@@ -1151,6 +1151,7 @@ export async function saveEnrichmentAction(_prev: DailyActionState, formData: Fo
         workers,
         materials,
         equipment,
+        tanpaMaterial: formData.get("tanpaMaterial") === "1",
       },
       user.id,
     );
@@ -1292,7 +1293,8 @@ export async function submitReportAction(_prev: DailyActionState, formData: Form
         )
       : null;
 
-    await submitReport(reportId, user.id);
+    // Jalur orang: tenaga & material wajib (DECISIONS 814).
+    await submitReport(reportId, user.id, { syaratPelengkap: true });
     revalidateReport(ctx.slug, ctx.dateKey);
     return {
       success:

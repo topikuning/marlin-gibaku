@@ -111,7 +111,7 @@ beforeAll(async () => {
   const draft = await getOrCreateDraft(locationId, "2026-09-20", userId);
   await upsertItem(draft.id, { rabNodeId: itemDalamSubId, volumeDone: 59.63 }, userId);
   await upsertItem(draft.id, { rabNodeId: itemLangsungId, volumeDone: 10 }, userId);
-  await submitReport(draft.id, userId);
+  await submitReport(draft.id, userId, { syaratPelengkap: false });
 });
 
 afterAll(async () => {

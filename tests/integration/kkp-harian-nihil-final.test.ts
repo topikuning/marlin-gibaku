@@ -100,7 +100,7 @@ beforeAll(async () => {
   const lap = await getOrCreateDraft(loc.id, HARI, mandorId);
   reportId = lap.id;
   await setHariNihil(lap.id, { nihil: true, alasan: "hujan", catatan: "deras sejak subuh" }, mandorId);
-  await submitReport(lap.id, mandorId);
+  await submitReport(lap.id, mandorId, { syaratPelengkap: false });
 });
 
 afterAll(async () => {

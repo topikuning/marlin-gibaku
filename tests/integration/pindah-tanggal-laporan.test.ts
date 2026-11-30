@@ -65,7 +65,7 @@ async function buatUser(nama: string, role: "site_manager" | "project_manager" |
 async function buatLaporanFinal(dateKey: string, volume: number) {
   const lap = await getOrCreateDraft(locationId, dateKey, mandorId);
   await upsertItem(lap.id, { rabNodeId: batuId, volumeDone: volume }, mandorId);
-  await submitReport(lap.id, mandorId);
+  await submitReport(lap.id, mandorId, { syaratPelengkap: false });
   await approveReport(lap.id, pmId);
   await finalizeReport(lap.id, adminId);
   return lap.id;
