@@ -296,7 +296,10 @@ export default async function LokasiLayout({
         </TampilKecualiInputHarian>
       </div>
 
-      <LinkTabs items={tabItems(location.slug, can(user.role, "finance.view"), can(user.role, "document.view"))} />
+      <LinkTabs
+        items={tabItems(location.slug, can(user.role, "finance.view"), can(user.role, "document.view"))}
+        judulLekat={{ nama: location.name, sub: location.package.name }}
+      />
 
       {tertutup ? <Banner tone="warning" title={tertutup} /> : null}
       {children}

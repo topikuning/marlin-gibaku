@@ -153,7 +153,7 @@ export default async function PaketWorkspaceLayout({
         />
       ) : null}
 
-      <LinkTabs items={tabs} />
+      <LinkTabs items={tabs} judulLekat={{ nama: pkg.name }} />
 
       <div>{children}</div>
     </div>

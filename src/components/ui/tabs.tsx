@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { MapPin } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export interface LinkTabItem {
@@ -49,13 +50,40 @@ function isActive(pathname: string, item: LinkTabItem): boolean {
 export function LinkTabs({
   items,
   className,
+  judulLekat,
 }: {
   items: LinkTabItem[];
   className?: string;
+  /**
+   * Nama yang tampil DI DALAM bilah tab begitu bilah itu menempel di atas
+   * (permintaan user 2026-11-30: *"jika scroll aku tetap tahu itu lokasi mana
+   * yang aktif"*). Sebelum menempel tidak tampil – kepala halaman sudah
+   * menyebutnya, dan nama dobel berdempetan hanya memakan tempat.
+   */
+  judulLekat?: { nama: string; sub?: string };
 }) {
   const pathname = usePathname();
   const barisRef = useRef<HTMLUListElement>(null);
   const aktifRef = useRef<HTMLLIElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const penandaRef = useRef<HTMLDivElement>(null);
+  const [lekat, setLekat] = useState(false);
+
+  // Menempel = penanda tepat di atas bilah sudah lewat di bawah bilah atas
+  // aplikasi. Jarak tempelnya dibaca dari CSS (`top` sticky), bukan ditulis
+  // ulang di sini, supaya ikut bila tinggi bilah atas atau safe-area berubah.
+  useEffect(() => {
+    const penanda = penandaRef.current;
+    const nav = navRef.current;
+    if (!judulLekat || !penanda || !nav || typeof IntersectionObserver === "undefined") return;
+    const atas = parseFloat(getComputedStyle(nav).top) || 0;
+    const o = new IntersectionObserver(
+      ([e]) => setLekat(!e!.isIntersecting && e!.boundingClientRect.top < atas),
+      { rootMargin: `-${atas}px 0px 0px 0px`, threshold: 0 },
+    );
+    o.observe(penanda);
+    return () => o.disconnect();
+  }, [judulLekat]);
 
   useEffect(() => {
     const baris = barisRef.current;
@@ -70,13 +98,26 @@ export function LinkTabs({
   }, [pathname]);
 
   return (
+    <>
+      {judulLekat ? <div ref={penandaRef} aria-hidden className="h-px" /> : null}
     <nav
+      ref={navRef}
       aria-label="Tab"
       className={cn(
         "sticky top-[calc(3.25rem+env(safe-area-inset-top))] z-10 -mx-4 border-b border-border bg-surface px-4 lg:-mx-6 lg:px-6",
+        // Baris nama menambah tinggi bilah; margin negatif menahan isi di
+        // bawahnya supaya tidak melompat saat bilah mulai menempel.
+        judulLekat && lekat && "-mb-7",
         className,
       )}
     >
+      {judulLekat && lekat ? (
+        <p className="flex h-7 min-w-0 items-center gap-1.5 text-[13px]">
+          <MapPin aria-hidden className="size-3.5 shrink-0 text-primary" />
+          <span className="truncate font-semibold text-ink">{judulLekat.nama}</span>
+          {judulLekat.sub ? <span className="min-w-0 truncate text-ink-muted">· {judulLekat.sub}</span> : null}
+        </p>
+      ) : null}
       <ul ref={barisRef} className="-mb-px flex gap-1 overflow-x-auto">
         {items.map((item) => {
           const active = isActive(pathname, item);
@@ -99,5 +140,6 @@ export function LinkTabs({
         })}
       </ul>
     </nav>
+    </>
   );
 }
