@@ -290,7 +290,8 @@ test.describe("tata letak input harian", () => {
 
     await page.getByRole("button", { name: /Periksa & Kirim/i }).click();
     const lembar = page.getByRole("dialog");
-    await expect(lembar.getByText("Tenaga kerja belum diisi")).toBeVisible();
+    // `exact`: kalimat yang sama juga membuka pesan peringatan di bawahnya.
+    await expect(lembar.getByText("Tenaga kerja belum diisi", { exact: true })).toBeVisible();
     await expect(lembar.getByRole("button", { name: "Lengkapi tenaga & material dulu" })).toBeDisabled();
     // Jalan pintasnya menutup lembar dan membawa ke Pelengkap.
     await lembar.getByRole("button", { name: "Isi di Pelengkap" }).click();
