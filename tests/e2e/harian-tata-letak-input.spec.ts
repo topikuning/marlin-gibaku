@@ -17,7 +17,8 @@ import { test, expect, type Page } from "@playwright/test";
  *    dipakai" melainkan *"user tidak tahu kalau itu bisa diberi foto"* — jadi
  *    yang diuji keberadaannya di tempat yang benar, bukan cuma bisa diklik.
  *
- * 3. **Kirim dikunci sampai pertanyaan kendala dijawab.** "Tidak ada kendala"
+ * 3. **Kirim dikunci sampai pertanyaan kendala dijawab** – dan sampai tenaga &
+ *    material terisi (DECISIONS 814). "Tidak ada kendala"
  *    harus DIKATAKAN, bukan disimpulkan dari kolom yang dibiarkan kosong.
  */
 
@@ -87,6 +88,20 @@ async function bukaDraft(page: Page): Promise<boolean> {
   expect(tgl, `tidak ada tanggal berstatus Draft di /lokasi/${SLUG}/harian`).not.toBeNull();
   await page.goto(`/lokasi/${SLUG}/harian/${tgl}`, { waitUntil: "networkidle" });
   return true;
+}
+
+async function simpanPelengkap(page: Page) {
+  await page.locator("form#pelengkap").getByRole("button", { name: "Simpan Pelengkap" }).click();
+  await expect(page.getByText("Pelengkap laporan tersimpan.").first()).toBeVisible({ timeout: 20_000 });
+}
+
+/** Tenaga + material (atau "tidak ada material masuk") terisi – syarat kirim (DECISIONS 814). */
+async function lengkapiPelengkap(page: Page) {
+  const pelengkap = page.locator("form#pelengkap");
+  await pelengkap.locator('input[name="worker_mandor"]').fill("2");
+  const tanpa = pelengkap.getByLabel("Tidak ada material masuk hari ini");
+  if (await tanpa.count()) await tanpa.check();
+  await simpanPelengkap(page);
 }
 
 test.describe("tata letak input harian", () => {
@@ -264,8 +279,35 @@ test.describe("tata letak input harian", () => {
     expect(bersarang, "ada <form> bersarang – tombol di dalamnya akan diam").toBe(0);
   });
 
+  test("kirim terkunci sampai tenaga & material terisi (DECISIONS 814)", async ({ page }) => {
+    await bukaDraft(page);
+    const pelengkap = page.locator("form#pelengkap");
+
+    // Tenaga dikosongkan → laporan tidak boleh terkirim.
+    const tenaga = pelengkap.locator('input[name^="worker_"]');
+    for (let i = 0; i < (await tenaga.count()); i++) await tenaga.nth(i).fill("0");
+    await simpanPelengkap(page);
+
+    await page.getByRole("button", { name: /Periksa & Kirim/i }).click();
+    const lembar = page.getByRole("dialog");
+    // `exact`: kalimat yang sama juga membuka pesan peringatan di bawahnya.
+    await expect(lembar.getByText("Tenaga kerja belum diisi", { exact: true })).toBeVisible();
+    await expect(lembar.getByRole("button", { name: "Lengkapi tenaga & material dulu" })).toBeDisabled();
+    // Jalan pintasnya menutup lembar dan membawa ke Pelengkap.
+    await lembar.getByRole("button", { name: "Isi di Pelengkap" }).click();
+    await expect(lembar).toHaveCount(0);
+
+    await lengkapiPelengkap(page);
+
+    await page.getByRole("button", { name: /Periksa & Kirim/i }).click();
+    await expect(lembar.getByText(/Tenaga kerja: \d+ orang/)).toBeVisible();
+    await expect(lembar.getByText(/Material masuk: \d+ jenis|Tidak ada material masuk hari ini/)).toBeVisible();
+    await expect(lembar.getByRole("button", { name: /Pilih dulu|Kirim sekarang/ })).toBeVisible();
+  });
+
   test("kirim terkunci sampai pertanyaan kendala dijawab", async ({ page }) => {
     await bukaDraft(page);
+    await lengkapiPelengkap(page);
     const buka = page.getByRole("button", { name: /Periksa & Kirim/i });
     await expect(buka, "tombol kirim tidak muncul pada laporan draft").toBeVisible();
     await buka.click();

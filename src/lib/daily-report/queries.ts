@@ -289,6 +289,8 @@ export type WorkspaceReport = {
   noActivity: boolean;
   noActivityReason: NoActivityReason | null;
   noActivityNote: string | null;
+  /** "Tidak ada material masuk hari ini" (DECISIONS 814). */
+  tanpaMaterial: boolean;
   items: WorkspaceItem[];
   /** Nilai baris KONTRAK hari ini (BigInt string) – baris draft adendum tidak ikut (742). */
   totalValueToday: string;
@@ -605,6 +607,7 @@ export async function getWorkspaceData(slug: string, dateKey: string): Promise<W
       noActivity: report.noActivity,
       noActivityReason: report.noActivityReason,
       noActivityNote: report.noActivityNote,
+      tanpaMaterial: report.tanpaMaterial,
       isFinal: report.status === "final",
     },
   };

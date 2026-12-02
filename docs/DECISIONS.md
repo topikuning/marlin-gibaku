@@ -94,6 +94,8 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 814 | 2026-11-30 | Laporan harian tidak bisa dikirim sebelum tenaga (> 0) dan material terisi – baris material masuk ATAU centang "Tidak ada material masuk hari ini"; hari nihil & impor rekap lama dikecualikan; lembar Kirim menampilkan daftar periksa + "Isi di Pelengkap"; `submitReport` wajib `{ syaratPelengkap }` |
+| 813 | 2026-11-30 | Nama lokasi (+ paket) ikut menempel di bilah tab begitu digulir – hanya saat menempel, tanpa lompatan isi; halaman paket menampilkan nama paket |
 | 812 | 2026-11-29 | Isi dari Kawal: panel pratinjau sebelum → sesudah dengan centang lalu Terapkan; hanya nama yang ditulis (NIP & coretan tak pernah disentuh); `orangSama` (gelar, inisial, nama tengah diabaikan); peran per lokasi baru diisi di kontrak bila SETIAP lokasi paket punya data Kawal dan sepakat – mengubah 811 |
 | 811 | 2026-11-29 | Penanda tangan dari Kawal: tanpa usulan/Terima-Tolak; satu tombol "Isi dari Kawal" per paket (semua lokasi satu orang → kontrak, tidak seragam → per lokasi, PPK/TL tidak seragam disebut); tetap bisa diubah manual, sinkron tidak menulis; coretan & NIP orang sebelumnya dilepas; NIP tidak ada di data lokasi Kawal – mengubah 808/810 |
 | 810 | 2026-11-29 | Kawal UX dirombak: `/kawal` satu halaman tiga tab berangka (Perbandingan · Personel · Pencocokan), sinkron di kepala halaman; Personel diringkas + "Terima semua (N)" per paket (ditanya dulu, tidak seragam/ditolak tidak ikut); Terima/Tolak langsung di halaman lokasi; kontrak konsultan dibuang seluruhnya (parser, kolom, layar) – mengubah 808 |

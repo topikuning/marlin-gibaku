@@ -1,4 +1,5 @@
 import type { NoActivityReason } from "@/generated/prisma/enums";
+import { kurangPelengkap, PESAN_KURANG } from "./syarat-kirim";
 import { alasanTidakBisaNihil } from "./nihil";
 import { db } from "@/lib/db";
 import { nodeAktifByLineage } from "@/lib/rab/node-aktif";
@@ -305,6 +306,12 @@ export type EnrichmentInput = {
    */
   materials: { id?: string | null; name: string; unit: string | null; qty: number | null }[];
   equipment: { id?: string | null; name: string; count: number }[];
+  /**
+   * "Tidak ada material masuk hari ini" (DECISIONS 814). Disimpan HANYA bila
+   * memang tidak ada baris material – yang menambah material sekaligus
+   * mencentang dianggap ada material.
+   */
+  tanpaMaterial?: boolean;
 };
 
 /**
@@ -377,6 +384,8 @@ export async function setEnrichment(reportId: string, input: EnrichmentInput, us
         workStart: input.workStart?.trim() || null,
         workEnd: input.workEnd?.trim() || null,
         notes: input.notes?.trim() || null,
+        // Hanya bila memang tanpa baris material (DECISIONS 814).
+        ...(input.tanpaMaterial !== undefined ? { tanpaMaterial: input.tanpaMaterial && materials.length === 0 } : {}),
       },
     });
     await tx.dailyReportWorker.deleteMany({ where: { reportId } });
@@ -664,8 +673,18 @@ async function transition(
  * berarti tidak ada nilai yang dihitung. Itu memang yang diinginkan; angkanya
  * tetap jujur.
  */
-export async function submitReport(reportId: string, userId: string) {
-  const [itemCount, materialCount, equipmentCount, luarRabCount, laporan] = await Promise.all([
+export async function submitReport(
+  reportId: string,
+  userId: string,
+  /**
+   * `syaratPelengkap`: tenaga & material wajib (DECISIONS 814). WAJIB disebut
+   * oleh tiap pemanggil – kompiler memerahkan yang lupa memutuskan. Jalur
+   * formulir orang = true; impor rekap volume lama = false (datanya memang
+   * tidak memuat tenaga/material).
+   */
+  opsi: { syaratPelengkap: boolean },
+) {
+  const [itemCount, materialCount, equipmentCount, luarRabCount, laporan, tenaga] = await Promise.all([
     db.dailyReportItem.count({ where: { reportId } }),
     db.dailyReportMaterial.count({ where: { reportId } }),
     db.dailyReportEquipment.count({ where: { reportId } }),
@@ -674,9 +693,19 @@ export async function submitReport(reportId: string, userId: string) {
     db.pekerjaanLuarRab.count({ where: { reportId, dibatalkanAt: null } }),
     db.dailyReport.findUnique({
       where: { id: reportId },
-      select: { noActivity: true, noActivityReason: true },
+      select: { noActivity: true, noActivityReason: true, tanpaMaterial: true },
     }),
+    db.dailyReportWorker.aggregate({ where: { reportId }, _sum: { count: true } }),
   ]);
+  if (opsi.syaratPelengkap) {
+    const kurang = kurangPelengkap({
+      nihil: !!laporan?.noActivity,
+      jumlahTenaga: tenaga._sum.count ?? 0,
+      jumlahMaterial: materialCount,
+      tanpaMaterial: !!laporan?.tanpaMaterial,
+    });
+    if (kurang.length) throw new DailyReportError(kurang.map((k) => PESAN_KURANG[k]).join(" "));
+  }
   if (itemCount === 0 && materialCount === 0 && equipmentCount === 0 && luarRabCount === 0) {
     /*
      * Hari nihil BOLEH dikirim — tapi hanya kalau dinyatakan, berikut sebabnya

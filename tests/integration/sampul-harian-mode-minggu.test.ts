@@ -116,7 +116,7 @@ describe("final: sampul TETAP ikut mode kontrak yang berlaku", () => {
     await setMode("tujuh_hari");
     const lap = await getOrCreateDraft(locationId, "2026-06-10", mandorId);
     await upsertItem(lap.id, { rabNodeId: batuId, volumeDone: 2 }, mandorId);
-    await submitReport(lap.id, mandorId);
+    await submitReport(lap.id, mandorId, { syaratPelengkap: false });
     await approveReport(lap.id, pmId);
     await finalizeReport(lap.id, adminId);
 

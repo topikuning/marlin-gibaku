@@ -269,14 +269,14 @@ describe("syarat kirim laporan", () => {
       userId,
     );
     expect(await db.dailyReportItem.count({ where: { reportId: lain.id } })).toBe(0);
-    const hasil = await submitReport(lain.id, userId);
+    const hasil = await submitReport(lain.id, userId, { syaratPelengkap: false });
     expect(hasil.status).toBe("dikirim");
   });
 
   it("laporan dengan ALAT SAJA juga bisa dikirim", async () => {
     const lain = await getOrCreateDraft(locationId, "2026-06-12", userId);
     await setEnrichment(lain.id, pelengkap([], [{ name: "Vibrator", count: 2 }]), userId);
-    const hasil = await submitReport(lain.id, userId);
+    const hasil = await submitReport(lain.id, userId, { syaratPelengkap: false });
     expect(hasil.status).toBe("dikirim");
   });
 
@@ -284,13 +284,13 @@ describe("syarat kirim laporan", () => {
     // Batas yang menahan seluruh pelonggaran ini: tanpa pagar apa pun, laporan
     // hampa bisa masuk antrean verifikasi dan memakan waktu orang.
     const kosong = await getOrCreateDraft(locationId, "2026-06-13", userId);
-    await expect(submitReport(kosong.id, userId)).rejects.toThrow(/item pekerjaan|material|alat/i);
+    await expect(submitReport(kosong.id, userId, { syaratPelengkap: false })).rejects.toThrow(/item pekerjaan|material|alat/i);
   });
 
   it("laporan dengan item pekerjaan tetap bisa dikirim seperti biasa", async () => {
     const biasa = await getOrCreateDraft(locationId, "2026-06-14", userId);
     await upsertItem(biasa.id, { rabNodeId: batuId, volumeDone: 5 }, userId);
-    const hasil = await submitReport(biasa.id, userId);
+    const hasil = await submitReport(biasa.id, userId, { syaratPelengkap: false });
     expect(hasil.status).toBe("dikirim");
   });
 });

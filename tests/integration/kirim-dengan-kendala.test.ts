@@ -37,7 +37,7 @@ vi.mock("@/lib/auth/session", async (importAsli) => {
 });
 
 const { db } = await import("@/lib/db");
-const { getOrCreateDraft, upsertItem } = await import("@/lib/daily-report/service");
+const { getOrCreateDraft, upsertItem, setEnrichment } = await import("@/lib/daily-report/service");
 const { submitReportAction } = await import("@/lib/daily-report/actions");
 
 const suffix = `kk${Date.now().toString(36)}`;
@@ -52,10 +52,19 @@ async function pengguna() {
   });
 }
 
-/** Draft segar + satu item — laporan tanpa item tidak boleh dikirim. */
+/**
+ * Draft segar + satu item + tenaga + "tidak ada material masuk" – laporan
+ * tanpa item tidak boleh dikirim, dan sejak DECISIONS 814 tombol Kirim juga
+ * menolak laporan tanpa tenaga/material.
+ */
 async function draftBerisi(tanggal: string) {
   const report = await getOrCreateDraft(locationId, tanggal, userId);
   await upsertItem(report.id, { rabNodeId: nodeId, volumeDone: 1, notes: null }, userId);
+  await setEnrichment(
+    report.id,
+    { workStart: null, workEnd: null, notes: null, workers: [{ role: "mandor", count: 1 }], materials: [], equipment: [], tanpaMaterial: true },
+    userId,
+  );
   return report;
 }
 

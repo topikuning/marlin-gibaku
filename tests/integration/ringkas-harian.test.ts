@@ -240,12 +240,12 @@ beforeAll(async () => {
   // Realisasi HARI (10 Juni): batu 20 m3 = 20 juta = 16% dari 125 juta.
   const lap = await getOrCreateDraft(locationId, HARI, sessionUserId);
   await upsertItem(lap.id, { rabNodeId: batuId, volumeDone: 20 }, sessionUserId);
-  await submitReport(lap.id, sessionUserId);
+  await submitReport(lap.id, sessionUserId, { syaratPelengkap: false });
 
   // Realisasi JAUH SESUDAHNYA (18 Juni) — TIDAK boleh muncul di dokumen 10 Juni.
   const kemudian = await getOrCreateDraft(locationId, "2026-06-18", sessionUserId);
   await upsertItem(kemudian.id, { rabNodeId: galianId, volumeDone: 50 }, sessionUserId);
-  await submitReport(kemudian.id, sessionUserId);
+  await submitReport(kemudian.id, sessionUserId, { syaratPelengkap: false });
 });
 
 afterAll(async () => {

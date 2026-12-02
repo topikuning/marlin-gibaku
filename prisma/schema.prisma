@@ -2072,6 +2072,10 @@ model DailyReport {
   /// Wajib bila `noActivity`. Enum supaya bisa dihitung ("berapa hari hujan
   /// bulan ini") — angka itulah dasar klaim perpanjangan waktu.
   noActivityReason NoActivityReason? @map("no_activity_reason")
+  /// "Tidak ada material masuk hari ini" dinyatakan (DECISIONS 814). Syarat
+  /// kirim: material masuk diisi ATAU ini dicentang – yang lupa ditolak, yang
+  /// memang tidak ada dinyatakan, tidak dikarang.
+  tanpaMaterial Boolean @default(false) @map("tanpa_material")
   /// Keterangan bebas pendamping: keadaan lapangan tidak selalu muat di enum,
   /// dan memaksanya masuk kotak yang salah merusak angka yang tadinya mau
   /// dirapikan.

@@ -131,7 +131,7 @@ export async function commitRecap(locationId: string, buf: Buffer, userId: strin
 
     if (savedForDate > 0 && (report.status === "draft" || report.status === "perlu_koreksi")) {
       try {
-        await submitReport(report.id, userId);
+        await submitReport(report.id, userId, { syaratPelengkap: false }); // rekap volume lama: tanpa data tenaga/material (DECISIONS 814)
         result.reportsSubmitted += 1;
       } catch (err) {
         // Biarkan sebagai draft bila submit gagal; item tetap tersimpan.

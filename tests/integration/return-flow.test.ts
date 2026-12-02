@@ -52,7 +52,7 @@ describe("alur pengembalian laporan (bug #2)", () => {
     // Hari-1: volume 40 → dikirim (counted)
     const r1 = await getOrCreateDraft(locationId, "2026-07-01", userId);
     await upsertItem(r1.id, { rabNodeId: nodeId, volumeDone: 40 }, userId);
-    await submitReport(r1.id, userId);
+    await submitReport(r1.id, userId, { syaratPelengkap: false });
     expect((await cumulativeVolumeByLineage(locationId)).get(lineageKey)).toBe(40);
 
     // Dikembalikan → perlu_koreksi: TIDAK lagi counted → kumulatif 0
@@ -69,7 +69,7 @@ describe("alur pengembalian laporan (bug #2)", () => {
     const items = await db.dailyReportItem.findMany({ where: { reportId: r1.id } });
     expect(items.length).toBe(1); // tidak dobel
     expect(Number(items[0].volumeDone)).toBe(40);
-    await submitReport(r1.id, userId);
+    await submitReport(r1.id, userId, { syaratPelengkap: false });
     expect((await cumulativeVolumeByLineage(locationId)).get(lineageKey)).toBe(40);
   });
 
@@ -77,7 +77,7 @@ describe("alur pengembalian laporan (bug #2)", () => {
     // Hari-2 final 30 (counted). Hari-3 dikirim 40 → return → hapus → input ulang 40.
     const rA = await getOrCreateDraft(locationId, "2026-06-01", userId);
     await upsertItem(rA.id, { rabNodeId: nodeId, volumeDone: 30 }, userId);
-    await submitReport(rA.id, userId);
+    await submitReport(rA.id, userId, { syaratPelengkap: false });
     // total counted sekarang = 40 (juli-1) + 30 (juni-1) = 70
     expect((await cumulativeVolumeByLineage(locationId)).get(lineageKey)).toBe(70);
     // sisa = 30. Input 40 di report baru harus DITOLAK.
@@ -108,10 +108,10 @@ describe("alur pengembalian laporan (bug #2)", () => {
     // Hari-10 = 5 (final/counted), Hari-11 = 5 (final/counted).
     const r10 = await getOrCreateDraft(loc.id, "2026-07-10", u.id);
     await upsertItem(r10.id, { rabNodeId: node.id, volumeDone: 5 }, u.id);
-    await submitReport(r10.id, u.id);
+    await submitReport(r10.id, u.id, { syaratPelengkap: false });
     const r11 = await getOrCreateDraft(loc.id, "2026-07-11", u.id);
     await upsertItem(r11.id, { rabNodeId: node.id, volumeDone: 5 }, u.id);
-    await submitReport(r11.id, u.id);
+    await submitReport(r11.id, u.id, { syaratPelengkap: false });
 
     const d10 = parseDateKey("2026-07-10")!;
     const d11 = parseDateKey("2026-07-11")!;

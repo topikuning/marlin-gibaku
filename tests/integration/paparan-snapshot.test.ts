@@ -136,7 +136,7 @@ async function pasangRabDanBaseline(locationId: string, total: bigint) {
 async function laporan(locationId: string, rabNodeId: string, dateKey: string, volume: number) {
   const lap = await getOrCreateDraft(locationId, dateKey, mandorId);
   await upsertItem(lap.id, { rabNodeId, volumeDone: volume }, mandorId);
-  await submitReport(lap.id, mandorId);
+  await submitReport(lap.id, mandorId, { syaratPelengkap: false });
   await approveReport(lap.id, pmId);
   return lap.id;
 }

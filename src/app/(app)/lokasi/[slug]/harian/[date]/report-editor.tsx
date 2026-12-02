@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, ImagePlus, Search, Send, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, ImagePlus, Search, Send, Trash2, X } from "lucide-react";
 import { Banner, Button, Combobox, Input, Label, Textarea } from "@/components/ui";
 import { formatNumber, formatRupiah } from "@/lib/format";
 import {
@@ -17,6 +17,7 @@ import type { NoActivityReason } from "@/generated/prisma/enums";
 import type { LeafNodeOption, WorkspaceItem } from "@/lib/daily-report/queries";
 import { ISSUE_SEVERITY_LABEL } from "@/lib/daily-report/constants";
 import { judulKendalaDariNihil } from "@/lib/daily-report/nihil";
+import { kurangPelengkap, PESAN_KURANG, type IsiPelengkap } from "@/lib/daily-report/syarat-kirim";
 import { cariPekerjaan } from "@/lib/daily-report/cari-pekerjaan";
 import { batasLapor, keDraftAdendum } from "@/lib/daily-report/batas-lapor";
 import { pisahVolumeNol } from "@/lib/daily-report/volume-nol";
@@ -80,7 +81,10 @@ export function ReportEditor({
   tanpaUang = false,
   jumlahLuarRab = 0,
   luarRab = null,
+  pelengkap,
 }: {
+  /** Tenaga & material yang TERSIMPAN – syarat kirim (DECISIONS 814). */
+  pelengkap: Omit<IsiPelengkap, "nihil">;
   /** Pelaksana (DECISIONS 735): nilai rupiah per item tidak dirender; server mengirim "0". */
   tanpaUang?: boolean;
   /** Catatan pekerjaan di luar RAB hari ini (DECISIONS 738) – juga isi laporan. */
@@ -191,6 +195,7 @@ export function ReportEditor({
           nihil={nihil.aktif}
           nihilAlasan={nihil.alasan}
           nihilCatatan={nihil.catatan}
+          pelengkap={pelengkap}
         />
       ) : null}
     </div>
@@ -1082,7 +1087,9 @@ function SubmitPanel({
   nihilAlasan,
   nihilCatatan,
   jumlahFoto,
+  pelengkap,
 }: {
+  pelengkap: Omit<IsiPelengkap, "nihil">;
   reportId: string;
   slug: string;
   dateKey: string;
@@ -1109,6 +1116,13 @@ function SubmitPanel({
   const usulKendala = nihil ? judulKendalaDariNihil(nihilAlasan, nihilCatatan) : null;
   const [pilihan, setPilihan] = useState<"" | "tidak_ada" | "ada">(usulKendala ? "ada" : "");
   const [siap, setSiap] = useState(false);
+  // Tenaga & material wajib sebelum kirim (DECISIONS 814); server menegakkan
+  // aturan yang sama, layar hanya memberi tahu lebih dulu.
+  const kurang = kurangPelengkap({ ...pelengkap, nihil: !!nihil });
+  const kePelengkap = () => {
+    setBuka(false);
+    document.getElementById("pelengkap")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   useEffect(() => {
     const t = window.setTimeout(() => setSiap(true), 0);
@@ -1182,6 +1196,37 @@ function SubmitPanel({
 
               {state?.error ? <Banner tone="error" title={state.error} /> : null}
 
+              {nihil ? null : (
+                <ul className="space-y-1 rounded-md border border-border p-3 text-[13px]">
+                  <BarisSyarat
+                    ok={!kurang.includes("tenaga")}
+                    teks={
+                      kurang.includes("tenaga")
+                        ? "Tenaga kerja belum diisi"
+                        : `Tenaga kerja: ${formatNumber(pelengkap.jumlahTenaga)} orang`
+                    }
+                  />
+                  <BarisSyarat
+                    ok={!kurang.includes("material")}
+                    teks={
+                      kurang.includes("material")
+                        ? "Material belum diisi"
+                        : pelengkap.jumlahMaterial > 0
+                          ? `Material masuk: ${formatNumber(pelengkap.jumlahMaterial)} jenis`
+                          : "Tidak ada material masuk hari ini"
+                    }
+                  />
+                </ul>
+              )}
+              {kurang.length ? (
+                <div className="space-y-2 rounded-md border border-warning-border bg-warning-soft p-3">
+                  <p className="text-[13px] text-ink">{kurang.map((k) => PESAN_KURANG[k]).join(" ")}</p>
+                  <Button type="button" variant="secondary" size="sm" onClick={kePelengkap}>
+                    Isi di Pelengkap
+                  </Button>
+                </div>
+              ) : null}
+
               <fieldset>
                 <legend className="mb-1.5 text-[13px] font-semibold text-ink">
                   Ada kendala hari ini?
@@ -1246,11 +1291,11 @@ function SubmitPanel({
               <Button
                 type="submit"
                 loading={pending}
-                disabled={pilihan === ""}
+                disabled={pilihan === "" || kurang.length > 0}
                 className="h-12 w-full text-base"
               >
                 <Send aria-hidden className="size-4" />
-                {pilihan === "" ? "Pilih dulu di atas" : "Kirim sekarang"}
+                {kurang.length ? "Lengkapi tenaga & material dulu" : pilihan === "" ? "Pilih dulu di atas" : "Kirim sekarang"}
               </Button>
               <p className="text-center text-[11px] text-ink-muted">
                 Setelah dikirim, laporan diverifikasi. Item tidak bisa diubah kecuali dikembalikan
@@ -1271,10 +1316,25 @@ function SubmitPanel({
         Periksa &amp; Kirim
       </Button>
       <p className="text-center text-[11px] text-ink-muted">
-        Sebelum laporan terkirim, Anda akan ditanya soal kendala hari ini.
+        {kurang.length
+          ? "Tenaga kerja dan material wajib diisi di Pelengkap sebelum laporan dikirim."
+          : "Sebelum laporan terkirim, Anda akan ditanya soal kendala hari ini."}
       </p>
       {lembar}
     </div>
+  );
+}
+
+function BarisSyarat({ ok, teks }: { ok: boolean; teks: string }) {
+  return (
+    <li className={`flex items-center gap-2 ${ok ? "text-ink" : "font-medium text-danger"}`}>
+      {ok ? (
+        <Check aria-hidden className="size-4 shrink-0 text-success" />
+      ) : (
+        <CircleAlert aria-hidden className="size-4 shrink-0" />
+      )}
+      {teks}
+    </li>
   );
 }
 

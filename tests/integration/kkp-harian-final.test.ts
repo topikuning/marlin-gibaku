@@ -183,7 +183,7 @@ beforeAll(async () => {
     },
   });
 
-  await submitReport(lap.id, mandorId);
+  await submitReport(lap.id, mandorId, { syaratPelengkap: false });
 });
 
 afterAll(async () => {

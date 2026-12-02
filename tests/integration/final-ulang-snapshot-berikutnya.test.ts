@@ -63,7 +63,7 @@ async function itemSnapshot(reportId: string): Promise<SnapItem> {
 }
 
 async function lewatiSampaiFinal(reportId: string) {
-  await submitReport(reportId, mandorId);
+  await submitReport(reportId, mandorId, { syaratPelengkap: false });
   await approveReport(reportId, pmId);
   await finalizeReport(reportId, adminId);
 }

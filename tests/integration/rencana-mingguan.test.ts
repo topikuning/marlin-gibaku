@@ -119,12 +119,12 @@ beforeAll(async () => {
   // Minggu 1 (1–7 Juni): batu 40 m3 — SEBELUM minggu yang dijanjikan.
   const w1 = await getOrCreateDraft(locationId, "2026-06-03", userId);
   await upsertItem(w1.id, { rabNodeId: batuId, volumeDone: 40 }, userId);
-  await submitReport(w1.id, userId);
+  await submitReport(w1.id, userId, { syaratPelengkap: false });
 
   // Minggu 2 (8–14 Juni): batu 10 m3 terhitung + 25 m3 masih DRAFT (tak terhitung).
   const w2 = await getOrCreateDraft(locationId, "2026-06-09", userId);
   await upsertItem(w2.id, { rabNodeId: batuId, volumeDone: 10 }, userId);
-  await submitReport(w2.id, userId);
+  await submitReport(w2.id, userId, { syaratPelengkap: false });
   const w2draft = await getOrCreateDraft(locationId, "2026-06-11", userId);
   await upsertItem(w2draft.id, { rabNodeId: batuId, volumeDone: 25 }, userId); // sengaja TIDAK dikirim
 

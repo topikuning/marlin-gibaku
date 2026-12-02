@@ -95,7 +95,7 @@ beforeAll(async () => {
   // Realisasi tercatat: pasangan batu 30 m3 (laporan dikirim = counted).
   const draft = await getOrCreateDraft(locationId, "2026-07-10", userId);
   await upsertItem(draft.id, { rabNodeId: aktifPasanganBatuId, volumeDone: 30 }, userId);
-  await submitReport(draft.id, userId);
+  await submitReport(draft.id, userId, { syaratPelengkap: false });
 });
 
 afterAll(async () => {

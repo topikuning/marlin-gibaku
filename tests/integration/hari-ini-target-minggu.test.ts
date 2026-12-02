@@ -74,7 +74,7 @@ beforeAll(async () => {
   // 25 m³ dikerjakan SEBELUM minggu rencana ini.
   const lalu = await getOrCreateDraft(locationId, "2026-06-10", userId);
   await upsertItem(lalu.id, { rabNodeId: batuId, volumeDone: 25 }, userId);
-  await submitReport(lalu.id, userId);
+  await submitReport(lalu.id, userId, { syaratPelengkap: false });
 
   const plan = await db.weeklyPlan.create({
     data: {
@@ -114,7 +114,7 @@ describe("target minggu berjalan di /hari-ini", () => {
     try {
       const r = await getOrCreateDraft(locationId, "2026-06-23", userId);
       await upsertItem(r.id, { rabNodeId: batuId, volumeDone: 8 }, userId);
-      await submitReport(r.id, userId);
+      await submitReport(r.id, userId, { syaratPelengkap: false });
 
       const h = await getHariIniLocation(locationId);
       if (!h) throw new Error("ringkasan lokasi tidak terbentuk");

@@ -31,6 +31,7 @@ import { UsulanWa } from "./usulan-wa";
 import { labelPekerjaanUsulan } from "@/lib/wa-usulan/label";
 import { usulanMenunggu } from "@/lib/wa-usulan/service";
 import { riwayatVerifikasi } from "@/lib/verifikasi/service";
+import { isiPelengkapTersimpan } from "@/lib/daily-report/syarat-kirim";
 import { withBackTo } from "@/lib/print-back";
 
 export const metadata: Metadata = { title: "Laporan Harian" };
@@ -310,6 +311,11 @@ export default async function HarianWorkspacePage({
             alasan: report?.noActivityReason ?? null,
             catatan: report?.noActivityNote ?? null,
           }}
+          pelengkap={
+            report
+              ? isiPelengkapTersimpan(report)
+              : { jumlahTenaga: 0, jumlahMaterial: 0, tanpaMaterial: false }
+          }
           correctionReason={status === "perlu_koreksi" ? report?.lastCorrectionReason ?? null : null}
           photoEnabled={isR2Configured()}
           tanpaUang={!lihatUang}

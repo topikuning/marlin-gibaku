@@ -136,7 +136,7 @@ describe("CALC-02 – dua submit PARALEL di satu lokasi tidak boleh sama-sama lo
     const a = await draftDenganVolume(lok, "2026-07-10", 60);
     const b = await draftDenganVolume(lok, "2026-07-11", 60);
 
-    const hasil = await Promise.allSettled([submitReport(a.id, userId), submitReport(b.id, userId)]);
+    const hasil = await Promise.allSettled([submitReport(a.id, userId, { syaratPelengkap: false }), submitReport(b.id, userId, { syaratPelengkap: false })]);
     const sukses = hasil.filter((r) => r.status === "fulfilled");
     const gagal = hasil.filter((r) => r.status === "rejected");
 
@@ -163,11 +163,11 @@ describe("CALC-02 – dua submit PARALEL di satu lokasi tidak boleh sama-sama lo
   it("berurutan: laporan kedua ditolak dan pesannya menyebut tanggal laporan pemakai sisa", async () => {
     const lok = await buatLokasi();
     const lama = await draftDenganVolume(lok, "2026-07-01", 90);
-    await submitReport(lama.id, userId);
+    await submitReport(lama.id, userId, { syaratPelengkap: false });
     const senin = await draftDenganVolume(lok, "2026-07-13", 10);
     const selasa = await draftDenganVolume(lok, "2026-07-14", 10);
-    await submitReport(senin.id, userId);
-    await expect(submitReport(selasa.id, userId)).rejects.toThrow(/sudah dipakai laporan 13 Jul 2026 \(10 m3\), 1 Jul 2026 \(90 m3\)/);
+    await submitReport(senin.id, userId, { syaratPelengkap: false });
+    await expect(submitReport(selasa.id, userId, { syaratPelengkap: false })).rejects.toThrow(/sudah dipakai laporan 13 Jul 2026 \(10 m3\), 1 Jul 2026 \(90 m3\)/);
   });
 });
 
@@ -180,11 +180,11 @@ describe("CALC-01 – snapshot final memotret progres PADA TANGGAL LAPORAN", () 
     // Laporan LAMA 20 m3 (20%), lalu laporan BARU 30 m3 (kumulatif 50%).
     const lama = await draftDenganVolume(lok, "2026-07-05", 20);
     idLama = lama.id;
-    await submitReport(lama.id, userId);
+    await submitReport(lama.id, userId, { syaratPelengkap: false });
     await approveReport(lama.id, userId);
 
     const baru = await draftDenganVolume(lok, "2026-07-20", 30);
-    await submitReport(baru.id, userId);
+    await submitReport(baru.id, userId, { syaratPelengkap: false });
     await approveReport(baru.id, userId);
 
     // Progres "sekarang" sudah 50% — pembanding supaya salah-hitung terlihat.

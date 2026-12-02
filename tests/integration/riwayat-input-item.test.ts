@@ -109,13 +109,13 @@ beforeAll(async () => {
   ] as const) {
     const d = await getOrCreateDraft(locationId, tanggal, userId);
     await upsertItem(d.id, { rabNodeId: besiId, volumeDone: volume }, userId);
-    await submitReport(d.id, userId);
+    await submitReport(d.id, userId, { syaratPelengkap: false });
   }
 
   // Galian sekali saja — pembanding supaya "cari" tidak asal mengembalikan semua.
   const d = await getOrCreateDraft(locationId, "2026-07-20", userId);
   await upsertItem(d.id, { rabNodeId: galianId, volumeDone: 7 }, userId);
-  await submitReport(d.id, userId);
+  await submitReport(d.id, userId, { syaratPelengkap: false });
 });
 
 afterAll(async () => {
