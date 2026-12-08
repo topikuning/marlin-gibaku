@@ -4,12 +4,13 @@ import { audit, auditIn } from "@/lib/audit";
 import { jakartaDateKey, parseDateKey } from "@/lib/format";
 import { valueDone as hitungNilai } from "@/lib/money";
 import { jalurNodeById } from "@/lib/rab/jalur";
+import { getLocationProgress, itemTerbobotLokasi } from "@/lib/progress";
 import type { Prisma } from "@/generated/prisma/client";
 import { bacaRekapMatriks } from "./baca";
 import { cocokkanRekap } from "./cocok";
 import { susunRencana, tujuanFoto, type Rencana } from "./rencana";
 import { buktiNolImpor, CATATAN_IMPOR } from "./sisa-nol";
-import { masukanRencana, type BahanPratinjau, type PilihanImpor } from "./masukan";
+import { masukanRencana, type BahanPratinjau, type BahanRencana, type PilihanImpor } from "./masukan";
 import type { LaporanMarlin, NodeRab, RekapMatriks, SelMarlin } from "./jenis";
 
 /**
@@ -36,7 +37,7 @@ const waktuJepret = (exif: Date | null, tanggalLaporan: string) => (exif ? jakar
 
 type Tx = Prisma.TransactionClient;
 
-type Bahan = BahanPratinjau & { nodeId: Record<string, { id: string; harga: number }> };
+type Bahan = BahanRencana & { nodeId: Record<string, { id: string; harga: number }> };
 
 async function kumpulkanBahan(
   c: Tx | typeof db,
@@ -155,9 +156,9 @@ export async function pratinjauImporRekap(
   if (!rekap.baris.some((b) => b.sel.length > 0)) {
     throw new ImporRekapError(`Sheet "${rekap.sheet}" terbaca, tetapi tidak ada satu pun angka di kolom tanggal yang terlihat.`);
   }
-  const bahan = await kumpulkanBahan(db, locationId, rekap, izin);
+  const [bahan, progres] = await Promise.all([kumpulkanBahan(db, locationId, rekap, izin), itemTerbobotLokasi(locationId)]);
   const { nodeId: _abaikan, ...untukLayar } = bahan;
-  return untukLayar;
+  return { ...untukLayar, progres };
 }
 
 export type HasilImpor = {
@@ -172,6 +173,8 @@ export type HasilImpor = {
   laporanBaru: number;
   laporanBaruTetapDraft: { tanggal: string; sebab: string }[];
   blankoDibangunUlang: number;
+  /** Progres resmi lokasi sebelum dan sesudah impor (`getLocationProgress`, DECISIONS 815). */
+  progres: { sebelumPct: number; sesudahPct: number };
 };
 
 export async function terapkanImporRekap(o: {
@@ -183,6 +186,7 @@ export async function terapkanImporRekap(o: {
   sidik: string;
 }): Promise<HasilImpor> {
   const rekap = await bacaRekapMatriks(o.buf);
+  const progresAwal = await getLocationProgress(o.locationId);
   const hasil = await db.$transaction(
     async (tx) => {
       // Antre dengan pengiriman laporan dan pemasangan di lokasi yang sama.
@@ -381,6 +385,7 @@ export async function terapkanImporRekap(o: {
     const { bangunUlangSnapshotFinal } = await import("@/lib/daily-report/snapshot-rebuild");
     blanko = await bangunUlangSnapshotFinal(o.locationId, { sejak: new Date(`${awalFinal}T00:00:00.000Z`) });
   }
+  const progresAkhir = await getLocationProgress(o.locationId);
   await audit(o.userId, "daily_report.impor_rekap_harian_selesai", "location", o.locationId, {
     mode: o.pilihan.mode,
     tambah: hasil.tambah,
@@ -391,6 +396,8 @@ export async function terapkanImporRekap(o: {
     laporanBaruTetapDraft: tetapDraft,
     blankoDibangunUlang: blanko,
     ringkas: hasil.ringkas,
+    progresSebelumPct: progresAwal.realizedPct,
+    progresSesudahPct: progresAkhir.realizedPct,
   });
   return {
     tambah: hasil.tambah,
@@ -402,5 +409,6 @@ export async function terapkanImporRekap(o: {
     laporanBaru: hasil.laporanBaru.size,
     laporanBaruTetapDraft: tetapDraft,
     blankoDibangunUlang: blanko,
+    progres: { sebelumPct: progresAwal.realizedPct, sesudahPct: progresAkhir.realizedPct },
   };
 }

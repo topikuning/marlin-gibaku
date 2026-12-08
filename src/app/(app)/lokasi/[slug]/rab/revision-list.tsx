@@ -60,6 +60,13 @@ export type RevisionRow = {
    * kontrak", "MC-0", "CCO-01", … atau "Koreksi" (bukan tahap).
    */
   tahap: string;
+  /**
+   * Berkas Excel yang diimpor menjadi revisi ini (DECISIONS 816). `null` =
+   * revisi tanpa berkas (disalin dari RAB aktif lalu diedit, atau berkasnya
+   * tidak tersimpan); tidak diisi = peran tanpa `document.view`, kolomnya
+   * tidak dirender.
+   */
+  berkas?: { id: string; nama: string } | null;
 };
 
 const STATUS_LABEL: Record<RevisionStatus, string> = {
@@ -374,6 +381,7 @@ export function RevisionList({
   const adaAksi = canManage || Object.keys(hapus).length > 0;
   // Server mengosongkan total untuk peran tanpa `money.view` (DECISIONS 735).
   const tanpaUang = revisions.some((r) => r.totalValue == null);
+  const kolomBerkas = revisions.some((r) => r.berkas !== undefined);
   const [pesanHapus, setPesanHapus] = useState<string | null>(null);
   return (
     <div className="space-y-2">
@@ -388,6 +396,7 @@ export function RevisionList({
             {tanpaUang ? null : <th className="py-2 pr-3 text-right">Total (pra-PPN)</th>}
             <th className="py-2 pr-3">Tanggal</th>
             <th className="py-2 pr-3">Catatan</th>
+            {kolomBerkas ? <th className="py-2 pr-3">Berkas impor</th> : null}
             {slug ? <th className="py-2 pr-3">Backup &amp; analisa</th> : null}
             {adaAksi ? <th className="py-2 text-right">Aksi</th> : null}
           </tr>
@@ -410,6 +419,25 @@ export function RevisionList({
               <td className="max-w-60 truncate py-2 pr-3 text-ink-muted" title={r.note ?? undefined}>
                 {r.note ?? "–"}
               </td>
+              {kolomBerkas ? (
+                <td className="py-2 pr-3">
+                  {r.berkas ? (
+                    <a
+                      href={`/api/documents/${r.berkas.id}`}
+                      target="_blank"
+                      rel="noopener"
+                      title={r.berkas.nama}
+                      className="text-primary hover:underline"
+                    >
+                      Unduh
+                    </a>
+                  ) : (
+                    <span className="text-ink-muted" title="Revisi ini tidak dibuat dari berkas Excel, atau berkasnya tidak tersimpan">
+                      –
+                    </span>
+                  )}
+                </td>
+              ) : null}
               {slug ? (
                 <td className="py-2 pr-3">
                   <Link

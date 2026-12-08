@@ -56,6 +56,7 @@ export default async function AdendumPage({ params }: { params: Promise<{ slug: 
         totalValue: true,
         note: true,
         amendment: { select: { id: true, ccoNumber: true, valueDelta: true } },
+        sourceDocument: { select: { id: true, fileName: true, status: true } },
       },
     }),
     contract
@@ -68,6 +69,11 @@ export default async function AdendumPage({ params }: { params: Promise<{ slug: 
   ]);
   const active = revisions.find((r) => r.status === "aktif") ?? null;
   const draft = revisions.find((r) => r.status === "draft") ?? null;
+  // Berkas Excel draft: hanya untuk peran yang boleh membuka dokumen (736).
+  const berkasDraft =
+    draft?.sourceDocument && draft.sourceDocument.status !== "dibatalkan" && can(user.role, "document.view")
+      ? draft.sourceDocument
+      : null;
 
   // Pekerjaan di luar RAB (DECISIONS 738): saran padanan dihitung dari draft
   // yang ada SAAT INI, jadi ikut berubah tiap kali draftnya berubah.
@@ -509,6 +515,22 @@ export default async function AdendumPage({ params }: { params: Promise<{ slug: 
                 <FileSpreadsheet aria-hidden className="size-3.5" />
                 Unduh CCO (format KKP)
               </ButtonLink>
+              {/* Berkas Excel yang mengisi draft ini (DECISIONS 816). Route
+                  dokumen memeriksa hak lalu mengalirkan berkasnya dengan nama
+                  aslinya; gagal (mis. penyimpanan belum diatur) disebut di tombol. */}
+              {berkasDraft ? (
+                <ButtonLink
+                  href={`/api/documents/${berkasDraft.id}`}
+                  variant="secondary"
+                  size="sm"
+                  unduhan
+                  labelSibuk="Menyiapkan berkas…"
+                  title={berkasDraft.fileName}
+                >
+                  <Download aria-hidden className="size-3.5" />
+                  Unduh berkas impor
+                </ButtonLink>
+              ) : null}
               <ButtonLink href={`/lokasi/${slug}/rab`} variant="ghost" size="sm">
                 <ArrowLeft aria-hidden className="size-3.5" />
                 Kembali ke RAB

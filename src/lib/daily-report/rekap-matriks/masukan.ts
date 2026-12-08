@@ -1,5 +1,6 @@
 import type { ItemRab, MasukanRencana } from "./rencana";
 import type { BarisRekap, Cocok, LaporanMarlin, ModeImpor, PilihanBentrok, RekapMatriks, SelMarlin } from "./jenis";
+import type { BahanProgres } from "./progres";
 
 /**
  * Bahan pratinjau impor REKAP HARIAN dan cara menyusunnya jadi masukan
@@ -26,7 +27,12 @@ export type BahanPratinjau = {
   tertutup: Record<string, string>;
   izin: { ubahTerkirim: boolean; ubahFinal: boolean };
   hariIni: string;
+  /** Item berbobot + volume terhitung: progres sebelum → sesudah impor (DECISIONS 815). */
+  progres: BahanProgres;
 };
+
+/** Yang dibutuhkan rencana – tanpa bahan progres (server menyusun ulang rencana tanpanya). */
+export type BahanRencana = Omit<BahanPratinjau, "progres">;
 
 /** Pilihan orang di pratinjau. */
 export type PilihanImpor = {
@@ -39,7 +45,7 @@ export type PilihanImpor = {
 };
 
 /** Bahan rencana dari bahan pratinjau + pilihan orang. Dipakai layar DAN server. */
-export function masukanRencana(b: BahanPratinjau, p: PilihanImpor): MasukanRencana {
+export function masukanRencana(b: BahanRencana, p: PilihanImpor): MasukanRencana {
   const daun = new Map(b.daun.map((d) => [d.lineageKey, d]));
   return {
     mode: p.mode,
