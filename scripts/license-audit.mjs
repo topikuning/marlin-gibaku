@@ -31,8 +31,7 @@ const ALIAS = { "MIT/X11": "MIT", X11: "MIT" };
 //   BUKAN tautan dinamis seperti di atas; yang membuatnya diterima adalah karyanya tidak pernah
 //   diserahkan ke pihak lain — berjalan di server, WASM-nya tidak dikirim ke peramban. Dipakai apa
 //   adanya tanpa modifikasi. Alasan lengkap + batasnya ada di berkas audit itu.
-// - buffers: transitive exceljs (via unzipper→chainsaw), kode MIT de facto tapi metadata paket lama tidak memuat field license.
-const PACKAGE_EXCEPTIONS = [/^@img\/sharp-libvips-/, /^libheif-js$/, /^buffers$/];
+const PACKAGE_EXCEPTIONS = [/^@img\/sharp-libvips-/, /^libheif-js$/];
 
 function singleAllowed(id) {
   const norm = ALIAS[id] ?? id;
