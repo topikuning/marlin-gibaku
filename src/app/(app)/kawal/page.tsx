@@ -19,6 +19,9 @@ import { dataPencocokanKawal, kawalUntukLokasi, ringkasSinkronKawal } from "@/li
 import { akunKawalSiap, getAkunKawalTampil, getAmbangKawal } from "@/lib/kawal/setelan";
 import { FormAmbang, TombolSinkron, UmpanBalikKawal } from "./pencocokan-client";
 import { PerbandinganGrid, type BarisKawal } from "./perbandingan-grid";
+import { PerbandinganPaketGrid, type BarisKawalPaket } from "./perbandingan-paket-grid";
+import { progresKawalPaketDaftar } from "@/lib/kawal/paket";
+import { labelSelisihPaket, ringkasKawalPaket } from "@/lib/kawal/paket-teks";
 import { TabPencocokan } from "./tab-pencocokan";
 
 export const metadata: Metadata = { title: "Kawal KNMP" };
@@ -132,7 +135,13 @@ async function TabPerbandingan({
   const scope = await accessibleLocationIds(userOrg);
   const lokasiSemua = await db.location.findMany({
     where: { package: { orgId: userOrg.orgId }, ...(scope === null ? {} : { id: { in: scope } }) },
-    select: { id: true, name: true, slug: true, regency: true, package: { select: { name: true } } },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      regency: true,
+      package: { select: { id: true, name: true, _count: { select: { locations: true } } } },
+    },
     orderBy: { name: "asc" },
   });
   const arsip = can(userOrg.role, "location_scope.archive")
@@ -170,6 +179,56 @@ async function TabPerbandingan({
     };
   });
   rows.sort((a, b) => b.urutSelisih - a.urutSelisih || a.lokasi.localeCompare(b.lokasi));
+
+  /*
+   * PER PAKET (DECISIONS 817). Lokasi dikelompokkan per paket dari daftar
+   * ter-scope SEBELUM saringan arsip – sama dengan daftar paket; yang
+   * diarsipkan hanyalah pencabutan, dan pencabutan sudah dikeluarkan oleh
+   * `lingkupLokasi` di dalam `progresKawalPaketDaftar`.
+   */
+  const perPaket = new Map<string, { nama: string; total: number; ids: string[] }>();
+  for (const l of lokasiSemua) {
+    const g = perPaket.get(l.package.id) ?? { nama: l.package.name, total: l.package._count.locations, ids: [] };
+    g.ids.push(l.id);
+    perPaket.set(l.package.id, g);
+  }
+  const kawalPaket = await progresKawalPaketDaftar([...perPaket].map(([id, g]) => ({ id, locationIds: g.ids })));
+  const rowsPaket: BarisKawalPaket[] = [...perPaket]
+    .sort(([, a], [, b]) => a.nama.localeCompare(b.nama))
+    .flatMap(([id, g]) => {
+    const k = kawalPaket.get(id);
+    if (!k) return [];
+    const tugas = { lokasiTersembunyi: Math.max(0, g.total - g.ids.length), lokasiTotal: g.total };
+    const r = ringkasKawalPaket(k, tugas, ambang);
+    const sel = labelSelisihPaket(r.perbandingan, ambang);
+    const ada = k.kawalPct != null;
+    return [
+      {
+        paketId: id,
+        paket: g.nama,
+        kawal: ada ? formatPct(k.kawalPct!, 2) : "–",
+        marlin: k.marlinPct != null ? formatPct(k.marlinPct, 2) : "–",
+        selisih: sel.teks,
+        urutSelisih:
+          r.perbandingan.tingkat === "tidak_dinilai" || r.perbandingan.selisihPp == null
+            ? -1
+            : Math.abs(r.perbandingan.selisihPp),
+        label: ada ? sel.label : "",
+        tone: sel.tone,
+        // Tanpa angka: sebabnya di sini, bukan di kolom angka yang sempit.
+        lokasi: !ada
+          ? r.teks
+          : tugas.lokasiTersembunyi > 0
+            ? `${k.lokasiIkut} dari ${g.total} (paket)`
+            : k.lokasiIkut < k.lokasiDihitung
+              ? `${k.lokasiIkut} dari ${k.lokasiDihitung}`
+              : `semua (${k.lokasiIkut})`,
+        belumMulai: k.lokasiBelumMulai > 0 ? `${k.lokasiBelumMulai} lokasi` : "–",
+        dataTertua: k.berubahTertua ? formatTanggal(k.berubahTertua) : "–",
+        catatan: r.catatan,
+      },
+    ];
+  });
   const kritis = rows.filter((r) => r.tone === "danger").length;
   const tinggi = rows.filter((r) => r.tone === "warning").length;
 
@@ -194,7 +253,22 @@ async function TabPerbandingan({
         />
         <KpiCard label="Belum berpasangan" value={lokasi.length - berpasangan.length} sub="belum ada padanannya di Kawal" />
       </div>
-      <PerbandinganGrid rows={rows} />
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-ink">Per paket</h2>
+        <PerbandinganPaketGrid rows={rowsPaket} />
+        <p className="text-[13px] text-ink-muted">
+          Angka Kawal per paket ditimbang nilai RAB aktif tiap lokasi – bobot yang sama dengan progres agregat
+          MARLIN – dan MARLIN di sebelahnya dihitung dari lokasi yang sama. Lokasi yang belum berpasangan, tanpa
+          angka Kawal, atau tanpa RAB aktif tidak ikut. Di komputer, arahkan kursor ke baris untuk rinciannya.
+          {lokasiSemua.length > 0 && rowsPaket.some((r) => r.lokasi.endsWith("(paket)"))
+            ? " Paket yang sebagian lokasinya di luar penugasan Anda hanya dihitung dari lokasi Anda."
+            : ""}
+        </p>
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-ink">Per lokasi</h2>
+        <PerbandinganGrid rows={rows} />
+      </section>
       <p className="text-[13px] text-ink-muted">
         Selisih = MARLIN − Kawal, diurut dari yang terbesar. <span className="text-ink">Kawal</span> = progres menurut
         pengawas KKP; <span className="text-ink">Isian kontraktor</span> = angka yang diisi kontraktor sendiri di Kawal.

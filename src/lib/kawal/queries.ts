@@ -274,10 +274,7 @@ const angkaAtauNull = (v: { toString(): string } | null) => (v == null ? null : 
 export async function kawalUntukLokasi(locationIds: string[]): Promise<Map<string, KawalLokasiTerbaru>> {
   const hasil = new Map<string, KawalLokasiTerbaru>();
   if (locationIds.length === 0) return hasil;
-  const peta = await db.kawalLocationMap.findMany({
-    where: { locationId: { in: locationIds }, status: { in: ["otomatis", "dikonfirmasi"] } },
-    select: { kawalId: true, locationId: true },
-  });
+  const peta = await pasanganBerlaku(locationIds);
   if (peta.length === 0) return hasil;
   const baris = await db.kawalLocationSnapshot.findMany({
     where: { kawalId: { in: peta.map((p) => p.kawalId) } },
@@ -351,6 +348,50 @@ export async function kawalUntukLokasi(locationIds: string[]): Promise<Map<strin
         progresPct: angkaAtauNull(s.progresPct),
       })),
     });
+  }
+  return hasil;
+}
+
+/** Pasangan lokasi MARLIN ↔ Kawal yang berlaku – SATU saringan untuk semua bacaan angka. */
+function pasanganBerlaku(locationIds: string[]) {
+  return db.kawalLocationMap.findMany({
+    where: { locationId: { in: locationIds }, status: { in: ["otomatis", "dikonfirmasi"] } },
+    select: { kawalId: true, locationId: true },
+  });
+}
+
+export type AngkaKawalLokasi = {
+  /** `progres_final` (Actual pengawas) apa adanya; null = Kawal tidak mengirim angka. */
+  pct: number | null;
+  /** `current_week`. */
+  minggu: number | null;
+  /** Kapan angka lokasi ini terakhir berubah di Kawal. */
+  berubah: Date;
+};
+
+/**
+ * Versi ringan `kawalUntukLokasi`: hanya progres pengawas, minggu, dan
+ * tanggalnya – bahan progres Kawal per paket (DECISIONS 817) untuk banyak
+ * lokasi sekaligus tanpa membawa sarana & personel. Saringan pasangan dan
+ * "snapshot terbaru" sama persis dengan `kawalUntukLokasi`, jadi angkanya sama
+ * dengan yang tampil per lokasi. Pemanggil WAJIB sudah menyaring `locationIds`.
+ */
+export async function angkaKawalLokasi(locationIds: string[]): Promise<Map<string, AngkaKawalLokasi>> {
+  const hasil = new Map<string, AngkaKawalLokasi>();
+  if (locationIds.length === 0) return hasil;
+  const peta = await pasanganBerlaku(locationIds);
+  if (peta.length === 0) return hasil;
+  const baris = await db.kawalLocationSnapshot.findMany({
+    where: { kawalId: { in: peta.map((p) => p.kawalId) } },
+    orderBy: { snapshot: { capturedAt: "desc" } },
+    distinct: ["kawalId"],
+    select: { kawalId: true, actualPct: true, weekNo: true, snapshot: { select: { capturedAt: true } } },
+  });
+  const perKawal = new Map(baris.map((b) => [b.kawalId, b]));
+  for (const p of peta) {
+    const b = perKawal.get(p.kawalId);
+    if (!b || !p.locationId) continue;
+    hasil.set(p.locationId, { pct: angkaAtauNull(b.actualPct), minggu: b.weekNo, berubah: b.snapshot.capturedAt });
   }
   return hasil;
 }

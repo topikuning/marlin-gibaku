@@ -39,6 +39,17 @@ import { getScurveSeriesPaket } from "@/lib/baseline";
 import { getAdendumBerjalan } from "@/lib/package/adendum-berjalan";
 import { idLokasiDiarsipkan, lingkupLokasi } from "@/lib/package/lingkup-lokasi";
 import { ScurveChart } from "@/components/knmp/scurve-chart";
+import { kawalPaketDari } from "@/lib/kawal/paket";
+import {
+  cakupanKawalPaket,
+  labelSelisihPaket,
+  ringkasKawalPaket,
+  type KawalPaketTampil,
+  type PenugasanPaket,
+  type RingkasKawalPaket,
+} from "@/lib/kawal/paket-teks";
+import { angkaKawalLokasi } from "@/lib/kawal/queries";
+import { getAmbangKawal } from "@/lib/kawal/setelan";
 import {
   getPackageWorkspace,
   getStageHistory,
@@ -254,7 +265,8 @@ export default async function RingkasanPaketPage({
    * `idLokasi` seutuhnya — hanya mata orang yang dibatasi, bukan angkanya.
    */
   const lokasiTampil = pkg.locations.filter((l) => !arsip.has(l.id));
-  const [progressMap, history, kepatuhan, kurvaPaket, adendum] =
+  const lihatKawal = can(user.role, "kawal.view");
+  const [progressMap, history, kepatuhan, kurvaPaket, adendum, angkaKawal, ambangKawal] =
     await Promise.all([
     getLocationsProgress(idLokasi),
     getStageHistory(pkg.id),
@@ -268,6 +280,10 @@ export default async function RingkasanPaketPage({
     getScurveSeriesPaket(idIkut),
     // Draft adendum yang sedang berjalan di lokasi-lokasi paket ini.
     getAdendumBerjalan(idLokasi),
+    // Progres Kawal per paket (DECISIONS 817) – lokasi yang sama dengan
+    // progres agregat, hanya untuk pemegang `kawal.view`.
+    lihatKawal ? angkaKawalLokasi(idIkut) : Promise.resolve(null),
+    lihatKawal ? getAmbangKawal() : Promise.resolve(undefined),
   ]);
 
   // Progress agregat — formula kanonik weightedRealizedPct (B13). Lokasi yang
@@ -278,6 +294,20 @@ export default async function RingkasanPaketPage({
   // Σ RAB lokasi yang masih dalam lingkup — dipakai rekonsiliasi kontrak vs RAB.
   let totalRab = 0n;
   for (const p of progresIkut) totalRab += p.grandTotal;
+  /*
+   * Progres Kawal paket: populasi `idIkut` dan peta progres yang SAMA dengan
+   * progres agregat di atas; rumusnya `progresKawalPaket` (lapisan kanonik).
+   */
+  const kawalPaket = angkaKawal
+    ? { ...kawalPaketDari(idIkut, progressMap, angkaKawal), lokasiDihitung: idIkut.length }
+    : null;
+  const kawalRingkas = kawalPaket
+    ? ringkasKawalPaket(
+        kawalPaket,
+        { lokasiTersembunyi: pkg.locationsHidden, lokasiTotal: pkg.locations.length + pkg.locationsHidden },
+        ambangKawal,
+      )
+    : null;
 
   const contract = pkg.contract;
   const running = contract
@@ -429,7 +459,7 @@ export default async function RingkasanPaketPage({
         </CardBody>
       </Card>
 
-      <section className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <section className={`grid grid-cols-2 gap-2 ${kawalRingkas ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
         <KpiCard label="Nilai HPS" value={formatRupiahShort(pkg.hpsValue)} />
         <KpiCard
           label="Nilai kontrak berjalan"
@@ -469,6 +499,24 @@ export default async function RingkasanPaketPage({
               : "tertimbang RAB aktif"
           }
         />
+        {kawalPaket && kawalRingkas ? (
+          <KpiCard
+            // DECISIONS 817: bobot RAB yang sama dengan kartu di kirinya, jadi
+            // selisihnya murni selisih progres. Lebar penuh di ponsel karena ia
+            // kartu kelima.
+            className="col-span-2 lg:col-span-1"
+            label={pkg.locationsHidden > 0 ? "Progres Kawal lokasi Anda" : "Progres Kawal"}
+            value={kawalPaket.kawalPct != null ? formatPct(kawalPaket.kawalPct) : "–"}
+            href="/kawal"
+            sub={
+              kawalPaket.kawalPct == null ? (
+                kawalRingkas.teks
+              ) : (
+                <SubKawalPaket kawal={kawalPaket} ringkas={kawalRingkas} tugas={{ lokasiTersembunyi: pkg.locationsHidden, lokasiTotal: pkg.locations.length + pkg.locationsHidden }} />
+              )
+            }
+          />
+        ) : null}
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(19rem,0.65fr)]">
@@ -1169,5 +1217,45 @@ export default async function RingkasanPaketPage({
         </aside>
       </div>
     </div>
+  );
+}
+
+/**
+ * Keterangan kartu Progres Kawal (DECISIONS 817): pembandingnya, cakupan, dan
+ * umur angkanya. Tidak ada hitungan di sini – semua dari `ringkasKawalPaket`.
+ */
+function SubKawalPaket({
+  kawal,
+  ringkas,
+  tugas,
+}: {
+  kawal: KawalPaketTampil;
+  ringkas: RingkasKawalPaket;
+  tugas: PenugasanPaket;
+}) {
+  const selisih = labelSelisihPaket(ringkas.perbandingan);
+  const cakupan = cakupanKawalPaket(kawal, tugas);
+  return (
+    <span className="block" title={ringkas.catatan}>
+      <span className="block">
+        {ringkas.samaDenganAgregat
+          ? `selisih dengan ${tugas.lokasiTersembunyi > 0 ? "progress lokasi Anda" : "progress agregat"} `
+          : `MARLIN di lokasi yang sama ${kawal.marlinPct != null ? formatPct(kawal.marlinPct) : "–"} · selisih `}
+        <span className="tabular">{selisih.teks}</span>
+        {ringkas.perbandingan.tingkat === "tinggi" || ringkas.perbandingan.tingkat === "kritis" ? (
+          <>
+            {" "}
+            <StatusPill tone={selisih.tone} label={selisih.tingkat} />
+          </>
+        ) : null}
+      </span>
+      {[
+        cakupan,
+        kawal.lokasiBelumMulai > 0 ? `${kawal.lokasiBelumMulai} belum mulai menurut Kawal` : null,
+        kawal.berubahTertua ? `data Kawal paling lama ${formatTanggal(kawal.berubahTertua)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </span>
   );
 }

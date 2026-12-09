@@ -575,6 +575,94 @@ export function weightedPct(rows: { grandTotal: bigint; pct: number }[]): number
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * PROGRES KAWAL PER PAKET (DECISIONS 817) — MURNI, tanpa DB.
+ *
+ * Kawal hanya mengirim angka per lokasi; angka paket disusun di sini dengan
+ * bobot yang SAMA dengan progres agregat MARLIN (`grandTotal` RAB aktif tiap
+ * lokasi, ketetapan user 2026-12-09). Dengan bobot yang sama, selisih MARLIN
+ * vs Kawal per paket murni selisih progres – tidak tercampur beda bobot.
+ *
+ * Populasi:
+ * - lokasi tanpa RAB aktif (grandTotal ≤ 0) tidak bisa ditimbang → keluar;
+ * - lokasi belum berpasangan dengan Kawal → keluar;
+ * - lokasi berpasangan tanpa `progres_final` → keluar;
+ * Tiap lokasi jatuh ke tepat SATU golongan di atas atau ikut dihitung, jadi
+ * cacahnya selalu menjumlah ke banyaknya lokasi masukan.
+ *
+ * `marlinPct` dihitung dari lokasi yang SAMA dengan `kawalPct`. Itu belum
+ * tentu sama dengan progres agregat paket (yang juga memuat lokasi tanpa
+ * pasangan Kawal) – pembandingnya harus dari populasi yang sama.
+ *
+ * Lokasi yang menurut Kawal belum mulai (minggu < 1) TETAP ikut, seperti
+ * lokasi yang belum dikerjakan tetap ikut di agregat MARLIN; cacahnya dibawa
+ * supaya layar bisa menyebutnya. Angka Kawal dipakai apa adanya, tanpa dijepit.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export type LokasiKawalPaket = {
+  grandTotal: bigint;
+  realizedValue: bigint;
+  /** null = lokasi belum berpasangan dengan Kawal. */
+  kawal: {
+    /** `progres_final` (Actual pengawas); null = Kawal tidak mengirim angka. */
+    pct: number | null;
+    /** `current_week`; < 1 = belum mulai menurut Kawal. */
+    minggu: number | null;
+    /** Kapan angka lokasi ini terakhir berubah di Kawal. */
+    berubah: Date;
+  } | null;
+};
+
+export type ProgresKawalPaket = {
+  /** null = tidak ada satu lokasi pun yang ikut. */
+  kawalPct: number | null;
+  /** Progres MARLIN dari lokasi yang sama persis; null bila tak ada yang ikut. */
+  marlinPct: number | null;
+  lokasiIkut: number;
+  lokasiTanpaRab: number;
+  lokasiBelumBerpasangan: number;
+  lokasiTanpaAngkaKawal: number;
+  /** Di antara yang ikut: minggu Kawal < 1 atau tak diketahui. */
+  lokasiBelumMulai: number;
+  /** Minggu Kawal terjauh di antara yang ikut – pagar minggu-0 `bandingkanProgres`. */
+  mingguTerjauh: number | null;
+  /** Angka Kawal yang paling lama tidak berubah, di antara yang ikut. */
+  berubahTertua: Date | null;
+};
+
+export function progresKawalPaket(lokasi: LokasiKawalPaket[]): ProgresKawalPaket {
+  const ikut: { grandTotal: bigint; realizedValue: bigint; pct: number; minggu: number | null; berubah: Date }[] = [];
+  let lokasiTanpaRab = 0;
+  let lokasiBelumBerpasangan = 0;
+  let lokasiTanpaAngkaKawal = 0;
+  for (const l of lokasi) {
+    if (l.grandTotal <= 0n) lokasiTanpaRab++;
+    else if (l.kawal == null) lokasiBelumBerpasangan++;
+    else if (l.kawal.pct == null || !Number.isFinite(l.kawal.pct)) lokasiTanpaAngkaKawal++;
+    else ikut.push({ ...l, pct: l.kawal.pct, minggu: l.kawal.minggu, berubah: l.kawal.berubah });
+  }
+  let mingguTerjauh: number | null = null;
+  let berubahTertua: Date | null = null;
+  let lokasiBelumMulai = 0;
+  for (const r of ikut) {
+    if (r.minggu == null || r.minggu < 1) lokasiBelumMulai++;
+    if (r.minggu != null && (mingguTerjauh == null || r.minggu > mingguTerjauh)) mingguTerjauh = r.minggu;
+    if (berubahTertua == null || r.berubah < berubahTertua) berubahTertua = r.berubah;
+  }
+  const ada = ikut.length > 0;
+  return {
+    kawalPct: ada ? weightedPct(ikut) : null,
+    marlinPct: ada ? weightedRealizedPct(ikut) : null,
+    lokasiIkut: ikut.length,
+    lokasiTanpaRab,
+    lokasiBelumBerpasangan,
+    lokasiTanpaAngkaKawal,
+    lokasiBelumMulai,
+    mingguTerjauh,
+    berubahTertua,
+  };
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * PERIODE MINGGU LAPORAN (user 2026-08-24, DECISIONS 427/708) — MURNI, tanpa DB.
  *
  * Cara menghitung "minggu ke-n" sejak SPMK, dipilih per kontrak
