@@ -176,28 +176,6 @@ export function PaketGrid({ rows, kawal = false }: { rows: PaketRow[]; kawal?: b
         valueFormatter: (p) => (p.data ? p.data.progresTeks : ""),
         tooltipValueGetter: (p) => p.data?.progresCatatan ?? "",
       },
-      /*
-       * PROGRES KAWAL per paket (DECISIONS 817), tepat di sebelah progres
-       * agregat supaya keduanya terbaca berdampingan. Pola selnya disalin dari
-       * kolom di kirinya (tanpa cellRenderer, teks lewat valueFormatter) dengan
-       * alasan yang sama: filter angka dan CSV yang membawa keterangannya.
-       */
-      ...(kawal
-        ? [
-            {
-              field: "kawalPct",
-              headerName: "Progres Kawal",
-              headerTooltip: "Progres pengawas di Kawal KNMP, ditimbang nilai RAB aktif seperti progres agregat",
-              width: 200,
-              cellDataType: "number",
-              cellClass: (p: { data?: GridRow }) =>
-                p.data?.kawalPct == null ? "tabular text-right text-ink-muted" : "tabular text-right",
-              headerClass: "ag-right-aligned-header",
-              valueFormatter: (p: { data?: GridRow }) => (p.data ? p.data.kawalTeks : ""),
-              tooltipValueGetter: (p: { data?: GridRow }) => p.data?.kawalCatatan ?? "",
-            } satisfies ColDef<GridRow>,
-          ]
-        : []),
       { field: "province", headerName: "Provinsi", width: 160 },
       rupiahCol<GridRow>("hpsValue", "HPS", { width: 170 }),
       /*
@@ -227,6 +205,35 @@ export function PaketGrid({ rows, kawal = false }: { rows: PaketRow[]; kawal?: b
         valueFormatter: (p) =>
           p.value == null ? "belum berkontrak" : formatRupiah(p.value as number),
       }),
+      /*
+       * PROGRES KAWAL per paket (DECISIONS 817). Pola selnya disalin dari
+       * kolom progres agregat (tanpa cellRenderer, teks lewat valueFormatter)
+       * dengan alasan yang sama: filter angka dan CSV yang membawa
+       * keterangannya. Selisihnya dengan MARLIN ada di tooltip sel.
+       *
+       * Letaknya SESUDAH Nilai Kontrak, bukan di samping progres agregat.
+       * Di samping progres agregat ia mendorong HPS dan Nilai Kontrak 200 px
+       * ke kanan: di layar 1680 px Nilai Kontrak jatuh ke luar layar, dan
+       * kolom itu justru ada karena keberatan user 2026-09-03 (lihat di
+       * atas). Kolom baru tidak boleh menggusur yang sudah diminta.
+       * Dijaga tests/e2e/paket-nilai-kontrak.spec.ts.
+       */
+      ...(kawal
+        ? [
+            {
+              field: "kawalPct",
+              headerName: "Progres Kawal",
+              headerTooltip: "Progres pengawas di Kawal KNMP, ditimbang nilai RAB aktif seperti progres agregat",
+              width: 200,
+              cellDataType: "number",
+              cellClass: (p: { data?: GridRow }) =>
+                p.data?.kawalPct == null ? "tabular text-right text-ink-muted" : "tabular text-right",
+              headerClass: "ag-right-aligned-header",
+              valueFormatter: (p: { data?: GridRow }) => (p.data ? p.data.kawalTeks : ""),
+              tooltipValueGetter: (p: { data?: GridRow }) => p.data?.kawalCatatan ?? "",
+            } satisfies ColDef<GridRow>,
+          ]
+        : []),
       { field: "vendorName", headerName: "Vendor / Kandidat", width: 200 },
       {
         field: "locationCount",
