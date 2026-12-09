@@ -34,6 +34,13 @@ export type PaketRow = {
   progresTeks: string;
   /** Keterangan tooltip: dasar angkanya, lokasi yang ikut dan yang tidak. */
   progresCatatan: string;
+  /**
+   * Progres Kawal per paket (DECISIONS 817), ditimbang RAB aktif seperti
+   * progres agregat. null = tidak ada angka – sebabnya di `kawalTeks`.
+   */
+  kawalPct: number | null;
+  kawalTeks: string;
+  kawalCatatan: string;
   /** Ringkasan grup WA paket + grup kabupaten lokasinya, disusun di server. */
   grupWa: RingkasGrupPaket;
   /** Folder Google Drive KKP sudah ditautkan? */
@@ -51,7 +58,7 @@ type GridRow = Omit<PaketRow, "hpsValue" | "contractValue"> & {
   contractValue: number | null;
 };
 
-export function PaketGrid({ rows }: { rows: PaketRow[] }) {
+export function PaketGrid({ rows, kawal = false }: { rows: PaketRow[]; kawal?: boolean }) {
   const router = useRouter();
 
   const data = useMemo<GridRow[]>(
@@ -169,6 +176,28 @@ export function PaketGrid({ rows }: { rows: PaketRow[] }) {
         valueFormatter: (p) => (p.data ? p.data.progresTeks : ""),
         tooltipValueGetter: (p) => p.data?.progresCatatan ?? "",
       },
+      /*
+       * PROGRES KAWAL per paket (DECISIONS 817), tepat di sebelah progres
+       * agregat supaya keduanya terbaca berdampingan. Pola selnya disalin dari
+       * kolom di kirinya (tanpa cellRenderer, teks lewat valueFormatter) dengan
+       * alasan yang sama: filter angka dan CSV yang membawa keterangannya.
+       */
+      ...(kawal
+        ? [
+            {
+              field: "kawalPct",
+              headerName: "Progres Kawal",
+              headerTooltip: "Progres pengawas di Kawal KNMP, ditimbang nilai RAB aktif seperti progres agregat",
+              width: 200,
+              cellDataType: "number",
+              cellClass: (p: { data?: GridRow }) =>
+                p.data?.kawalPct == null ? "tabular text-right text-ink-muted" : "tabular text-right",
+              headerClass: "ag-right-aligned-header",
+              valueFormatter: (p: { data?: GridRow }) => (p.data ? p.data.kawalTeks : ""),
+              tooltipValueGetter: (p: { data?: GridRow }) => p.data?.kawalCatatan ?? "",
+            } satisfies ColDef<GridRow>,
+          ]
+        : []),
       { field: "province", headerName: "Provinsi", width: 160 },
       rupiahCol<GridRow>("hpsValue", "HPS", { width: 170 }),
       /*
@@ -249,7 +278,7 @@ export function PaketGrid({ rows }: { rows: PaketRow[] }) {
       },
       dateCol<GridRow>("updatedAt", "Diperbarui", { width: 140 }),
     ],
-    [],
+    [kawal],
   );
 
   return (

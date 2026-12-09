@@ -14,6 +14,9 @@ import {
 } from "@/lib/package/queries";
 import { progresPaketDaftar } from "@/lib/package/progres-paket";
 import { catatanProgresPaket, teksProgresPaket } from "@/lib/package/progres-paket-teks";
+import { progresKawalPaketDaftar } from "@/lib/kawal/paket";
+import { ringkasKawalPaket } from "@/lib/kawal/paket-teks";
+import { getAmbangKawal } from "@/lib/kawal/setelan";
 import type { PackageStage } from "@/generated/prisma/enums";
 import { kesiapanPaket } from "@/lib/package/kesiapan";
 import { cakupanGrupPaket } from "@/lib/waha/grup";
@@ -62,17 +65,26 @@ export default async function PaketPage({
    * "Progress agregat" di halaman ringkasan paket, dengan populasi yang ditiru
    * persis; halaman ini tidak menghitung apa pun sendiri.
    */
-  const progres = await progresPaketDaftar(
-    packages.map((p) => ({
-      id: p.id,
-      locationIds: p.locations.map((l) => l.id),
-      lokasiTotal: p._count.locations,
-    })),
-    // Pencabutan lokasi yang sudah diarsipkan hanya boleh DISEBUT kepada yang
-    // berwenang melihat arsipnya – aturan yang sama dengan halaman ringkasan
-    // paket. Angkanya sendiri tidak bergeser karenanya.
-    { bolehLihatArsip: can(user.role, "location_scope.archive") },
-  );
+  const lihatKawal = can(user.role, "kawal.view");
+  const [progres, kawalPaket, ambangKawal] = await Promise.all([
+    progresPaketDaftar(
+      packages.map((p) => ({
+        id: p.id,
+        locationIds: p.locations.map((l) => l.id),
+        lokasiTotal: p._count.locations,
+      })),
+      // Pencabutan lokasi yang sudah diarsipkan hanya boleh DISEBUT kepada yang
+      // berwenang melihat arsipnya – aturan yang sama dengan halaman ringkasan
+      // paket. Angkanya sendiri tidak bergeser karenanya.
+      { bolehLihatArsip: can(user.role, "location_scope.archive") },
+    ),
+    // Progres Kawal per paket (DECISIONS 817): lokasi yang sama, bobot RAB yang
+    // sama dengan progres agregat. Hanya untuk pemegang `kawal.view`.
+    lihatKawal
+      ? progresKawalPaketDaftar(packages.map((p) => ({ id: p.id, locationIds: p.locations.map((l) => l.id) })))
+      : Promise.resolve(null),
+    lihatKawal ? getAmbangKawal() : Promise.resolve(undefined),
+  ]);
 
   // BigInt → string di boundary server→client (JSON tidak dukung BigInt).
   const rows = bigintToString(
@@ -93,6 +105,17 @@ export default async function PaketPage({
        * atas teks "12,3%".
        */
       const ringkas = progres.get(p.id);
+      const kawal = kawalPaket?.get(p.id);
+      const kawalRingkas = kawal
+        ? ringkasKawalPaket(
+            kawal,
+            {
+              lokasiTersembunyi: Math.max(0, p._count.locations - p.locations.length),
+              lokasiTotal: p._count.locations,
+            },
+            ambangKawal,
+          )
+        : null;
       return {
         id: p.id,
         packageNumber: nomorPaket(p.packageNumber, p.contract?.contractNumber),
@@ -106,6 +129,9 @@ export default async function PaketPage({
         progresPct: ringkas?.pct ?? null,
         progresTeks: ringkas ? teksProgresPaket(ringkas) : "–",
         progresCatatan: ringkas ? catatanProgresPaket(ringkas) : "",
+        kawalPct: kawal?.kawalPct ?? null,
+        kawalTeks: kawalRingkas?.teks ?? "–",
+        kawalCatatan: kawalRingkas?.catatan ?? "",
         grupWa,
         hasDrive,
         kesiapan: kesiapan.status,
@@ -190,7 +216,7 @@ export default async function PaketPage({
         />
       ) : null}
 
-      <PaketGrid rows={rows} />
+      <PaketGrid rows={rows} kawal={lihatKawal} />
     </div>
   );
 }

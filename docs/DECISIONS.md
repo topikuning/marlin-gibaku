@@ -94,6 +94,7 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 817 | 2026-12-09 | Progres Kawal per paket: ditimbang RAB aktif (bobot = progres agregat MARLIN), populasi = progres agregat tanpa lokasi tanpa RAB/belum berpasangan/tanpa angka (disebut), MARLIN pembanding dari lokasi yang sama, belum mulai tetap ikut; kolom di daftar paket, kartu di ringkasan paket, tabel per paket di `/kawal`; hanya `kawal.view` |
 | 816 | 2026-12-08 | Berkas Excel impor RAB/draft adendum bisa diunduh dari daftar revisi (kolom "Berkas impor") dan kartu draft adendum ("Unduh berkas impor"), khusus `document.view`; pesan impor menyebut bila arsip berkas gagal |
 | 815 | 2026-12-08 | Impor rekap harian: pratinjau progres lokasi sekarang → sesudah (+ deviasi) dan progres/bobot tercapai per item, live mengikuti pilihan; hanya yang terhitung resmi (dikirim/disetujui/final, basis aktif; draft disebut); `progresSebelumSesudah` + `itemTerbobotLokasi`; SQL realisasi tidak lagi membaca item volume 0/kosong sebagai 100% (`COALESCE`) |
 | 814 | 2026-11-30 | Laporan harian tidak bisa dikirim sebelum tenaga (> 0) dan material terisi – baris material masuk ATAU centang "Tidak ada material masuk hari ini"; hari nihil & impor rekap lama dikecualikan; lembar Kirim menampilkan daftar periksa + "Isi di Pelengkap"; `submitReport` wajib `{ syaratPelengkap }` |
