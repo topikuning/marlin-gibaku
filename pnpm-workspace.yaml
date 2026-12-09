@@ -59,6 +59,16 @@ overrides:
   # masuk lewat prisma > @prisma/config. Patched >=3.22.1; 3.22.4 dipilih karena sudah sebulan
   # (3.22.5 baru 4 hari). Hanya dipakai CLI prisma (generate/migrate).
   effect@3: 3.22.4
+  # Tambalan audit 2026-12-08 (gerbang PR dev→main merah tanpa perubahan dependensi):
+  #   cross-spawn@7 — command/argument injection di Windows (1 critical + 2 high, patched >=7.1.1),
+  #     masuk lewat prisma > @prisma/dev > foreground-child. Tetap di lini 7 (rentang ^7 terpenuhi);
+  #     7.1.2 dipilih karena menambal 7.1.1 yang terbit empat jam sebelumnya.
+  #   unzipper — Zip Slip, tulis berkas sembarang saat ekstrak (high, patched >=0.12.4), masuk lewat
+  #     exceljs > unzipper@^0.10. Keluar dari rentang exceljs, tapi yang memakainya hanya pembaca
+  #     stream (WorkbookReader) yang tidak dipanggil MARLIN; API Parse tetap ada. 0.12.5 sudah
+  #     terbit sejak Juni 2026.
+  cross-spawn@7: 7.1.2
+  unzipper: 0.12.5
 # Audit pnpm memakai rentang datar <=5.0.7 utk advisory ini → ikut menandai salinan v1/v2 yg
 # SUDAH patched (false-positive; tak bisa dikecualikan per-path). Instance rentan sejati (v5)
 # sudah di-override ke 5.0.8 di atas, jadi GHSA ini nyatanya sudah tertutup di pohon dependensi.

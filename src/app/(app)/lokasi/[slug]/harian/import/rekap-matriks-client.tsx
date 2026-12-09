@@ -3,9 +3,11 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, FileUp, Upload } from "lucide-react";
-import { Badge, Banner, Button, Card, CardBody, CardHeader, Combobox, ConfirmSubmit, useAksiKlik } from "@/components/ui";
-import { formatNumber, formatTanggal } from "@/lib/format";
+import { Badge, Banner, Button, Card, CardBody, CardHeader, Combobox, ConfirmSubmit, KpiCard, useAksiKlik } from "@/components/ui";
+import { formatNumber, formatPct, formatTanggal } from "@/lib/format";
 import { masukanRencana, type BahanPratinjau } from "@/lib/daily-report/rekap-matriks/masukan";
+import { pratinjauProgres, type PratinjauProgres } from "@/lib/daily-report/rekap-matriks/progres";
+import type { ProgresItemSebelumSesudah } from "@/lib/progress-calc";
 import { susunRencana, type PerubahanSel, type RencanaItem } from "@/lib/daily-report/rekap-matriks/rencana";
 import type { ModeImpor, PilihanBentrok } from "@/lib/daily-report/rekap-matriks/jenis";
 import { pratinjauRekapMatriksAction, simpanRekapMatriksAction, type RekapMatriksState } from "./actions";
@@ -22,6 +24,84 @@ import { pratinjauRekapMatriksAction, simpanRekapMatriksAction, type RekapMatrik
 
 const tgl = (k: string) => formatTanggal(new Date(`${k}T00:00:00.000Z`), "d MMM yyyy");
 const sat = (u: string | null) => (u ? ` ${u}` : "");
+const pct = (v: number) => formatPct(v, 2);
+/** Bobot satu item sering di bawah 0,1% – tiga desimal supaya perubahannya terlihat. */
+const bobot = (v: number) => formatPct(v, 3);
+/** Selisih poin persen bertanda: "+3,33" / "−1,20" / "0,00". */
+const poin = (v: number) => {
+  const r = Math.round(v * 100) / 100;
+  return `${r > 0 ? "+" : r < 0 ? "−" : ""}${Math.abs(r).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
+/**
+ * Progres lokasi sebelum → sesudah impor (DECISIONS 815). Angkanya dari
+ * `pratinjauProgres` (lapisan hitung) – layar ini hanya menampilkan.
+ */
+function RingkasProgres({ p, laporanBaru }: { p: PratinjauProgres; laporanBaru: number }) {
+  const naik = p.selisihPct > 0.005;
+  const turun = p.selisihPct < -0.005;
+  return (
+    <section className="space-y-2">
+      <h3 className="text-[13px] font-semibold text-ink">Progres lokasi kalau disimpan</h3>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <KpiCard label="Sekarang" value={pct(p.sebelumPct)} sub="progres realisasi saat ini" />
+        <KpiCard
+          label="Sesudah impor"
+          value={pct(p.sesudahPct)}
+          tone={turun ? "warning" : "default"}
+          sub={naik || turun ? `${poin(p.selisihPct)} poin` : "tidak berubah"}
+        />
+        {p.rencanaPct != null && p.deviasiSebelum != null && p.deviasiSesudah != null ? (
+          <KpiCard
+            label="Deviasi"
+            value={`${poin(p.deviasiSebelum)}% → ${poin(p.deviasiSesudah)}%`}
+            tone={p.deviasiSesudah < 0 ? "warning" : "default"}
+            sub={`terhadap rencana minggu ini ${pct(p.rencanaPct)}`}
+            className="col-span-2 sm:col-span-1"
+          />
+        ) : null}
+      </div>
+      <p className="text-xs text-ink-muted">
+        Dihitung sama seperti progres di dashboard: hanya laporan yang sudah dikirim, disetujui, atau final.
+        {laporanBaru > 0 ? " Laporan baru dianggap langsung terkirim." : ""}
+      </p>
+      {p.belumTerhitung.length > 0 ? (
+        <p className="text-xs text-warning">
+          Perubahan di laporan draft tanggal {p.belumTerhitung.map(tgl).join(", ")} belum masuk progres sampai laporannya
+          dikirim.
+        </p>
+      ) : null}
+      {p.tanpaBobot.length > 0 ? (
+        <p className="text-xs text-ink-muted">
+          {p.tanpaBobot.length} pekerjaan tidak punya bobot di RAB aktif – volumenya tercatat, tapi progres lokasi tidak
+          bergerak karenanya.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Progres satu item: prestasi dan bobot tercapai, sebelum → sesudah. */
+function ProgresItem({ g, tanpaBobot }: { g: ProgresItemSebelumSesudah | undefined; tanpaBobot: boolean }) {
+  if (tanpaBobot) return <p className="text-xs text-ink-muted">Tidak punya bobot di RAB aktif – progres lokasi tidak bergerak.</p>;
+  if (!g) return null;
+  const sama = Math.abs(g.bobotSesudah - g.bobotSebelum) < 0.00005;
+  return (
+    <p className="text-xs text-ink">
+      {sama ? (
+        <>
+          Progres item tetap <span className="tabular-nums">{pct(g.prestasiSebelum)}</span> · bobot tercapai{" "}
+          <span className="tabular-nums">{bobot(g.bobotSebelum)}</span> dari {bobot(g.bobot)}
+        </>
+      ) : (
+        <>
+          Progres item <span className="tabular-nums">{pct(g.prestasiSebelum)} → {pct(g.prestasiSesudah)}</span> · bobot
+          tercapai <span className="tabular-nums">{bobot(g.bobotSebelum)} → {bobot(g.bobotSesudah)}</span> dari {bobot(g.bobot)}
+        </>
+      )}
+    </p>
+  );
+}
 
 /** Label pilihan berikut HASILNYA – orang memilih angka akhir, bukan istilah. */
 function labelPilihan(v: PilihanBentrok, it: RencanaItem): string {
@@ -102,11 +182,13 @@ function KartuItem({
   it,
   nilai,
   pilih,
+  progres,
 }: {
   it: RencanaItem;
   /** Pilihan yang sedang dipakai untuk item bentrok. */
   nilai: PilihanBentrok | null;
   pilih: (v: PilihanBentrok) => void;
+  progres: PratinjauProgres | null;
 }) {
   return (
     <li className="space-y-1.5 px-3 py-3 text-[13px]">
@@ -125,6 +207,9 @@ function KartuItem({
           {sat(it.unit)} (baris {it.excelRows.join(", ")}) · sesudah impor {formatNumber(it.totalSesudah)}
           {sat(it.unit)}
         </p>
+        {progres && it.perubahan.some((p) => !p.ditahan) ? (
+          <ProgresItem g={progres.item[it.lineageKey]} tanpaBobot={progres.tanpaBobot.includes(it.lineageKey)} />
+        ) : null}
       </div>
       {it.bentrok.includes("beda_tanggal") ? (
         <p className="text-xs text-warning">
@@ -207,6 +292,7 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
     () => (bahan ? susunRencana(masukanRencana(bahan, { mode, tujuan, pilihan, pindahFoto })) : null),
     [bahan, mode, tujuan, pilihan, pindahFoto],
   );
+  const progres = useMemo(() => (bahan && rencana ? pratinjauProgres(rencana, bahan) : null), [bahan, rencana]);
   const opsiItem = useMemo(
     () => [
       { value: "lewati", label: "Lewati baris ini" },
@@ -238,6 +324,11 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
             {selesai.laporanBaru > 0 ? `, ${selesai.laporanBaru} laporan baru dikirim untuk verifikasi` : ""}
             {selesai.fotoDipindah > 0 ? `, ${selesai.fotoDipindah} foto dipindah ke tanggal Excel` : ""}
             {selesai.nihilDibatalkan > 0 ? `, ${selesai.nihilDibatalkan} pernyataan "tidak ada kegiatan" dibatalkan` : ""}.
+          </p>
+          <p className="text-ink">
+            Progres lokasi sekarang{" "}
+            <strong className="tabular-nums">{pct(selesai.progres.sesudahPct)}</strong>
+            <span className="text-ink-muted"> (sebelum impor {pct(selesai.progres.sebelumPct)})</span>
           </p>
           {selesai.blankoDibangunUlang > 0 ? (
             <p className="text-ink-muted">{selesai.blankoDibangunUlang} blanko harian final ikut diperbarui.</p>
@@ -396,6 +487,8 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
               />
             ) : null}
 
+            {progres ? <RingkasProgres p={progres} laporanBaru={rencana.ringkas.laporanBaru.length} /> : null}
+
             {perluDipilih.length > 0 ? (
               <section className="space-y-2">
                 <h3 className="text-[13px] font-semibold text-ink">Perlu dipilih ({perluDipilih.length})</h3>
@@ -466,6 +559,7 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
                       it={it}
                       nilai={it.pilihan}
                       pilih={(v) => setPilihan((p) => ({ ...p, [it.lineageKey]: v }))}
+                      progres={progres}
                     />
                   ))}
                 </ul>
@@ -511,6 +605,7 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
                       it={it}
                       nilai={it.pilihan}
                       pilih={(v) => setPilihan((p) => ({ ...p, [it.lineageKey]: v }))}
+                      progres={progres}
                     />
                   ))}
                 </ul>
@@ -522,7 +617,7 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
                 <h3 className="text-[13px] font-semibold text-ink">Akan berubah ({berubah.length} pekerjaan)</h3>
                 <ul className="divide-y divide-border rounded-md border border-border">
                   {berubah.map((it) => (
-                    <KartuItem key={it.lineageKey} it={it} nilai={null} pilih={() => {}} />
+                    <KartuItem key={it.lineageKey} it={it} nilai={null} pilih={() => {}} progres={progres} />
                   ))}
                 </ul>
               </section>
@@ -537,6 +632,15 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
                 {rencana.ringkas.ditahan > 0 ? ` · ${rencana.ringkas.ditahan} ditahan` : ""}
                 {rencana.ringkas.itemDilewati > 0 ? ` · ${rencana.ringkas.itemDilewati} baris Excel dilewati` : ""}
               </p>
+              {progres ? (
+                <p className="text-ink">
+                  Progres lokasi{" "}
+                  <span className="tabular-nums">
+                    {pct(progres.sebelumPct)} → <strong>{pct(progres.sesudahPct)}</strong>
+                  </span>
+                  {Math.abs(progres.selisihPct) > 0.005 ? ` (${poin(progres.selisihPct)} poin)` : " (tidak berubah)"}
+                </p>
+              ) : null}
               {rencana.ringkas.laporanBaru.length > 0 ? (
                 <p className="text-xs text-ink-muted">
                   Laporan baru dibuat dan dikirim untuk verifikasi: {rencana.ringkas.laporanBaru.map(tgl).join(", ")}.
@@ -571,7 +675,9 @@ export function RekapMatriksClient({ locationId, slug, hasRab }: { locationId: s
                       (rencana.ringkas.hapus > 0 ? `, ${rencana.ringkas.hapus} baris kosong dibuang` : "") +
                       (rencana.ringkas.nolkan > 0 ? `, ${rencana.ringkas.nolkan} dinolkan` : "") +
                       (rencana.ringkas.laporanBaru.length > 0 ? `, ${rencana.ringkas.laporanBaru.length} laporan baru` : "") +
-                      `. Progres ikut berubah. ` +
+                      (progres
+                        ? `. Progres lokasi ${pct(progres.sebelumPct)} → ${pct(progres.sesudahPct)}. `
+                        : ". Progres ikut berubah. ") +
                       (rencana.ringkas.fotoDipindah > 0
                         ? `${rencana.ringkas.fotoDipindah} foto dipindah ke tanggal Excel.`
                         : "Foto tidak disentuh.")

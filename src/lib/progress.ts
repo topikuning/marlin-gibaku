@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { pct } from "@/lib/money";
-import { modeKalender, weekOfDate, type WeekPeriodMode } from "@/lib/progress-calc";
+import { bobotPct, modeKalender, weekOfDate, type ItemTerbobot, type WeekPeriodMode } from "@/lib/progress-calc";
 import { jakartaDateKey } from "@/lib/format";
 import { mingguKontrak } from "@/lib/mingguan/kirim";
 
@@ -241,10 +241,14 @@ export async function getLocationsProgress(
       -- ≤ 0 diperlakukan sebagai "tidak bisa dihitung" (bukan bagi negatif).
       -- Tanpa batas bawah, koreksi bervolume negatif membuat dashboard minus
       -- sementara blanko KKP menulis 0 – dua angka berbeda lagi.
+      -- COALESCE wajib: LEAST/GREATEST di PostgreSQL MENGABAIKAN NULL, jadi
+      -- tanpa itu item bervolume RAB 0/kosong (bagi NULL) terbaca 100% –
+      -- kebalikan dari prestasiPct() dan PROJECT.md §3 ("volKontrak > 0 ? … : 0").
+      -- Ditemukan saat merekonsiliasi pratinjau impor rekap (DECISIONS 815).
       SELECT dr.location_id AS location_id,
-             GREATEST(0.0, LEAST(1.0,
+             GREATEST(0.0, LEAST(1.0, COALESCE(
                SUM(dri.volume_done) / NULLIF(GREATEST(rn.volume, 0), 0)
-             )) * rn.amount AS realized
+             , 0))) * rn.amount AS realized
       FROM daily_report_items dri
       JOIN daily_reports dr ON dr.id = dri.report_id
       JOIN rab_nodes rn ON rn.lineage_key = dri.lineage_key
@@ -435,6 +439,39 @@ export async function cumulativeVolumeByLineage(
 }
 
 /**
+ * Item berbobot RAB aktif beserta volume TERHITUNG-nya – bahan pratinjau
+ * progres sebelum/sesudah impor rekap harian (DECISIONS 815).
+ *
+ * Tidak ada rumus baru: bobot dari `bobotPct` atas grand total yang SAMA
+ * dengan `getLocationProgress`, volume dari `cumulativeVolumeByLineage`
+ * (saringan status & basis yang sama dengan SQL realisasi). Karena itu
+ * `realizedPctFromItems` atas bahan ini = `realizedPct` resmi – diuji di
+ * `tests/integration/impor-rekap-progres.test.ts`.
+ */
+export async function itemTerbobotLokasi(locationId: string): Promise<{
+  item: Record<string, ItemTerbobot>;
+  /** Rencana kumulatif minggu ini; null bila belum ada kurva-S aktif. */
+  rencanaPct: number | null;
+}> {
+  const [prog, vol] = await Promise.all([getLocationProgress(locationId), cumulativeVolumeByLineage(locationId)]);
+  if (!prog.activeRevisionId) return { item: {}, rencanaPct: null };
+  const nodes = await db.rabNode.findMany({
+    where: { revisionId: prog.activeRevisionId, kind: "item" },
+    select: { lineageKey: true, volume: true, amount: true },
+  });
+  const grandTotal = Number(prog.grandTotal);
+  const item: Record<string, ItemTerbobot> = {};
+  for (const n of nodes) {
+    item[n.lineageKey] = {
+      volK: n.volume == null ? 0 : Number(n.volume),
+      bobot: bobotPct(Number(n.amount), grandTotal),
+      volTerhitung: vol.get(n.lineageKey) ?? 0,
+    };
+  }
+  return { item, rencanaPct: prog.activeBaselineId ? prog.planPct : null };
+}
+
+/**
  * Volume terhitung per item PER TANGGAL laporan (basis aktif, status
  * terhitung) – bahan `progresKelompokPerTanggal` untuk dokumentasi foto per
  * sarana (DECISIONS 683). Saringannya SAMA dengan `cumulativeVolumeByLineage`;
@@ -597,9 +634,10 @@ export async function getProgresDraftAdendum(
     db.$queryRaw<{ realized: bigint }[]>`
       SELECT COALESCE(SUM(t.realized), 0)::bigint AS realized
       FROM (
-        SELECT GREATEST(0.0, LEAST(1.0,
+        -- COALESCE: lihat getLocationsProgress (LEAST mengabaikan NULL, DECISIONS 815).
+        SELECT GREATEST(0.0, LEAST(1.0, COALESCE(
                  SUM(dri.volume_done) / NULLIF(GREATEST(rn.volume, 0), 0)
-               )) * rn.amount AS realized
+               , 0))) * rn.amount AS realized
         FROM daily_report_items dri
         JOIN daily_reports dr ON dr.id = dri.report_id
         JOIN rab_nodes rn ON rn.lineage_key = dri.lineage_key AND rn.revision_id = ${draft.id}::uuid

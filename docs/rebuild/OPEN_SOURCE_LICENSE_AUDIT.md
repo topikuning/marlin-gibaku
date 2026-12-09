@@ -33,9 +33,9 @@ Dev: tailwindcss (MIT), typescript (Apache-2.0), eslint (MIT), vitest (MIT), @pl
 ## Pengecualian terdokumentasi (transitive)
 
 1. **@img/sharp-libvips-linux-x64 — LGPL-3.0-or-later.** Prebuilt libvips yang di-link dinamis oleh sharp. Dipakai server-side; source libvips tersedia publik dan library dapat diganti pengguna — kewajiban LGPL terpenuhi, tidak menulari kode aplikasi. Diterima.
-2. **buffers@0.1.1 — metadata "Unknown".** Transitive exceljs → unzipper → chainsaw. Paket lama tanpa field `license` di package.json; source README menyatakan MIT-style. Risiko rendah, hanya dev-time parsing xlsx. Diterima dengan catatan; dievaluasi ulang bila exceljs diganti.
+2. ~~**buffers@0.1.1 — metadata "Unknown".**~~ Hilang dari pohon sejak 2026-12-08: override `unzipper` 0.12.5 (Zip Slip, lihat `pnpm-workspace.yaml`) tidak lagi menarik chainsaw/buffers, jadi pengecualiannya dicabut dari `scripts/license-audit.mjs`.
 3. **jszip — (MIT OR GPL-3.0-or-later).** Dual license, kita pilih MIT. Diterima.
-4. **pako — (MIT AND Zlib)**, **chainsaw/traverse — MIT/X11.** Zlib & notasi X11 masuk allowlist/alias. Diterima.
+4. **pako — (MIT AND Zlib)**. (chainsaw/traverse — MIT/X11 — ikut hilang bersama unzipper lama; alias X11 tetap disimpan.) Zlib & notasi X11 masuk allowlist/alias. Diterima.
 5. **libheif-js@1.23.2 — LGPL-3.0.** Transitive `heic-decode`, dipakai membongkar
    HEIC/HEVC iPhone yang tidak bisa dibaca libvips bawaan sharp (DECISIONS 547).
    Bedanya dengan butir 1 harus disebut apa adanya, bukan disamakan: yang ini

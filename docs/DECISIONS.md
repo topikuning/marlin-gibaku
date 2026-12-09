@@ -94,6 +94,8 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 816 | 2026-12-08 | Berkas Excel impor RAB/draft adendum bisa diunduh dari daftar revisi (kolom "Berkas impor") dan kartu draft adendum ("Unduh berkas impor"), khusus `document.view`; pesan impor menyebut bila arsip berkas gagal |
+| 815 | 2026-12-08 | Impor rekap harian: pratinjau progres lokasi sekarang → sesudah (+ deviasi) dan progres/bobot tercapai per item, live mengikuti pilihan; hanya yang terhitung resmi (dikirim/disetujui/final, basis aktif; draft disebut); `progresSebelumSesudah` + `itemTerbobotLokasi`; SQL realisasi tidak lagi membaca item volume 0/kosong sebagai 100% (`COALESCE`) |
 | 814 | 2026-11-30 | Laporan harian tidak bisa dikirim sebelum tenaga (> 0) dan material terisi – baris material masuk ATAU centang "Tidak ada material masuk hari ini"; hari nihil & impor rekap lama dikecualikan; lembar Kirim menampilkan daftar periksa + "Isi di Pelengkap"; `submitReport` wajib `{ syaratPelengkap }` |
 | 813 | 2026-11-30 | Nama lokasi (+ paket) ikut menempel di bilah tab begitu digulir – hanya saat menempel, tanpa lompatan isi; halaman paket menampilkan nama paket |
 | 812 | 2026-11-29 | Isi dari Kawal: panel pratinjau sebelum → sesudah dengan centang lalu Terapkan; hanya nama yang ditulis (NIP & coretan tak pernah disentuh); `orangSama` (gelar, inisial, nama tengah diabaikan); peran per lokasi baru diisi di kontrak bila SETIAP lokasi paket punya data Kawal dan sepakat – mengubah 811 |

@@ -78,6 +78,118 @@ export function realizedPctFromItems(
 }
 
 /**
+ * PROGRES SEBELUM DAN SESUDAH perubahan volume laporan – pratinjau impor
+ * rekap harian (DECISIONS 815). Permintaan user 2026-12-08: *"aku butuh kamu
+ * memberikan preview ketika data itu diimplementasi bobot/progressnya jadi
+ * berapa"*.
+ *
+ * Rumusnya TIDAK baru: sebelum dan sesudah sama-sama `realizedPctFromItems`
+ * atas volume TERHITUNG per item (laporan dikirim/disetujui/final, basis
+ * aktif – saringan `cumulativeVolumeByLineage`), jadi angka "sebelum" sama
+ * dengan progres resmi di dashboard (diuji di
+ * `tests/integration/impor-rekap-progres.test.ts`). Yang dikerjakan di sini
+ * hanya menggeser volume terhitung tiap item sebesar perubahan yang AKAN
+ * terhitung, lalu menghitung ulang dengan rumus yang sama.
+ *
+ * `selisih` per baris laporan: `sebelum` = volume baris itu yang terhitung
+ * sekarang (0 bila laporannya draft atau barisnya draft adendum), `sesudah` =
+ * volume yang terhitung setelah ditulis (0 bila laporannya tetap draft atau
+ * barisnya dibuang). Item yang tidak ada di `item` (bukan item RAB berbobot)
+ * tidak menggeser progres; kuncinya dikembalikan di `tanpaBobot`.
+ */
+export type ItemTerbobot = {
+  /** Volume RAB aktif. */
+  volK: number;
+  /** Bobot item (%) terhadap grand total RAB aktif – hasil `bobotPct`. */
+  bobot: number;
+  /** Volume terhitung sekarang. */
+  volTerhitung: number;
+};
+
+export type SelisihTerhitung = { lineageKey: string; sebelum: number; sesudah: number };
+
+export type ProgresItemSebelumSesudah = {
+  bobot: number;
+  volSebelum: number;
+  volSesudah: number;
+  prestasiSebelum: number;
+  prestasiSesudah: number;
+  /** Bobot yang sudah tercapai (%), sebelum dan sesudah. */
+  bobotSebelum: number;
+  bobotSesudah: number;
+};
+
+export type ProgresSebelumSesudah = {
+  sebelumPct: number;
+  sesudahPct: number;
+  /** Poin persen; negatif bila impor menurunkan realisasi. */
+  selisihPct: number;
+  /** Rencana yang dipakai deviasi; null bila tidak diberikan. */
+  rencanaPct: number | null;
+  /** Deviasi terhadap rencana (`rencanaPct`), null bila rencana tidak diberikan. */
+  deviasiSebelum: number | null;
+  deviasiSesudah: number | null;
+  /** Item berbobot yang disentuh `selisih` – termasuk yang angkanya ternyata tetap. */
+  item: Record<string, ProgresItemSebelumSesudah>;
+  /** Item yang volumenya berubah tetapi tidak berbobot – progres tidak bergerak. */
+  tanpaBobot: string[];
+};
+
+/** Volume Decimal(15,3): jumlah dikembalikan ke tiga desimal supaya 0,1 + 0,2 tetap 0,3. */
+const bulatVolume = (v: number) => Math.round(v * 1000) / 1000;
+
+export function progresSebelumSesudah(
+  item: Record<string, ItemTerbobot>,
+  selisih: SelisihTerhitung[],
+  rencanaPct?: number | null,
+): ProgresSebelumSesudah {
+  const geser = new Map<string, number>();
+  for (const s of selisih) geser.set(s.lineageKey, (geser.get(s.lineageKey) ?? 0) + s.sesudah - s.sebelum);
+
+  const perItem: Record<string, ProgresItemSebelumSesudah> = {};
+  const tanpaBobot: string[] = [];
+  const sesudahVol = new Map<string, number>();
+  for (const [key, d] of geser) {
+    const it = item[key];
+    if (!it) {
+      if (Math.abs(d) > 0.0005) tanpaBobot.push(key);
+      continue;
+    }
+    const volSesudah = bulatVolume(it.volTerhitung + d);
+    if (Math.abs(volSesudah - it.volTerhitung) > 0.0005) sesudahVol.set(key, volSesudah);
+    const vol = sesudahVol.get(key) ?? it.volTerhitung;
+    const prestasiSebelum = prestasiPct(it.volTerhitung, it.volK);
+    const prestasiSesudah = prestasiPct(vol, it.volK);
+    perItem[key] = {
+      bobot: it.bobot,
+      volSebelum: it.volTerhitung,
+      volSesudah: vol,
+      prestasiSebelum,
+      prestasiSesudah,
+      bobotSebelum: (prestasiSebelum / 100) * it.bobot,
+      bobotSesudah: (prestasiSesudah / 100) * it.bobot,
+    };
+  }
+
+  const semua = Object.entries(item);
+  const sebelumPct = realizedPctFromItems(semua.map(([, it]) => ({ volK: it.volK, volSd: it.volTerhitung, bobot: it.bobot })));
+  const sesudahPct = realizedPctFromItems(
+    semua.map(([key, it]) => ({ volK: it.volK, volSd: sesudahVol.get(key) ?? it.volTerhitung, bobot: it.bobot })),
+  );
+  const rencana = rencanaPct == null || !Number.isFinite(rencanaPct) ? null : rencanaPct;
+  return {
+    sebelumPct,
+    sesudahPct,
+    selisihPct: sesudahPct - sebelumPct,
+    rencanaPct: rencana,
+    deviasiSebelum: rencana == null ? null : sebelumPct - rencana,
+    deviasiSesudah: rencana == null ? null : sesudahPct - rencana,
+    item: perItem,
+    tanpaBobot: tanpaBobot.sort(),
+  };
+}
+
+/**
  * Realisasi kumulatif (%) satu KATEGORI = Σ (prestasi item × nilai item) dibagi
  * nilai kategori.
  *

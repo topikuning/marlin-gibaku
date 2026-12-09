@@ -66,6 +66,7 @@ export default async function RabPage({
   // Pelaksana: item, volume, satuan – tanpa harga & jumlah rupiah. Nilainya
   // tidak dikirim ke peramban sama sekali (DECISIONS 735).
   const lihatUang = can(user.role, "money.view");
+  const lihatBerkas = can(user.role, "document.view");
   const bagian = bacaBagian(sp.bagian);
 
   const [progress, revisions] = await Promise.all([
@@ -81,6 +82,7 @@ export default async function RabPage({
         totalValue: true,
         createdAt: true,
         note: true,
+        sourceDocument: { select: { id: true, fileName: true, status: true } },
       },
     }),
   ]);
@@ -220,6 +222,16 @@ export default async function RabPage({
     totalValue: lihatUang ? r.totalValue.toString() : null,
     createdAt: r.createdAt.toISOString(),
     note: r.note,
+    // Berkas Excel yang diimpor menjadi revisi ini (DECISIONS 816). Hanya untuk
+    // peran yang boleh membuka dokumen – berkas RAB memuat rupiah (736).
+    ...(lihatBerkas
+      ? {
+          berkas:
+            r.sourceDocument && r.sourceDocument.status !== "dibatalkan"
+              ? { id: r.sourceDocument.id, nama: r.sourceDocument.fileName }
+              : null,
+        }
+      : {}),
   }));
 
   /*

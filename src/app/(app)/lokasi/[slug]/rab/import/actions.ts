@@ -1294,7 +1294,8 @@ export async function importHps(_prev: ImportState, formData: FormData): Promise
               (diAtasVolume.length > 5 ? `; +${diAtasVolume.length - 5} item lain` : "") +
               `. Bila draft ini diaktifkan apa adanya, laporan hariannya diturunkan mengikuti volume baru.`
             : "") +
-          kalimatRincianDraft,
+          kalimatRincianDraft +
+          kalimatArsip(docDraft),
       };
     }
 
@@ -1406,7 +1407,8 @@ export async function importHps(_prev: ImportState, formData: FormData): Promise
             ? ` ${h.kategoriBaruTanpaKurva.length} kategori baru belum punya jadwal di kurva-S (${h.kategoriBaruTanpaKurva.slice(0, 3).join(", ")}` +
               `${h.kategoriBaruTanpaKurva.length > 3 ? ", …" : ""}); perbarui lewat Progress › Perbarui Kurva-S.`
             : "") +
-          kalimatRincianKoreksi,
+          kalimatRincianKoreksi +
+          kalimatArsip(docKoreksi),
       };
     }
 
@@ -1443,7 +1445,8 @@ export async function importHps(_prev: ImportState, formData: FormData): Promise
       success:
         `Revisi RAB #${res.revisionNo} (HPS awal) aktif, berisi ${res.itemCount} item. ` +
         `Kurva-S BELUM dibuat. Pilih bentuknya di bawah.` +
-        kalimatRincian,
+        kalimatRincian +
+        kalimatArsip(docAktif),
       pilihProfil: { revisionNo: res.revisionNo, itemCount: res.itemCount },
     };
   } catch (err) {
@@ -1545,6 +1548,17 @@ export async function pilihProfilKurvaAction(
     if (err instanceof ForbiddenError) return { error: err.message };
     return { error: err instanceof Error ? err.message : "Terjadi kesalahan." };
   }
+}
+
+/**
+ * Berkas asli yang gagal diarsipkan DISEBUT di pesan hasil (DECISIONS 816):
+ * tanpa arsip, berkas yang mengisi revisi tidak bisa diunduh lagi dari MARLIN,
+ * dan orang baru tahu saat mencarinya.
+ */
+function kalimatArsip(documentId: string | null): string {
+  return documentId
+    ? ""
+    : " Berkas Excel aslinya TIDAK tersimpan di MARLIN (penyimpanan berkas gagal atau belum diatur), jadi nanti tidak bisa diunduh dari sini – simpan salinannya sendiri.";
 }
 
 /**
