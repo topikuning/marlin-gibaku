@@ -51,7 +51,7 @@ export default async function KawalPage({ searchParams }: { searchParams: Promis
     ringkasSinkronKawal(),
     getAmbangKawal(),
     kelola ? getAkunKawalTampil() : Promise.resolve(null),
-    kelola ? dataPencocokanKawal(user.orgId) : Promise.resolve(null),
+    kelola ? dataPencocokanKawal(user.orgId, { pilihKawal: tab === "pencocokan" }) : Promise.resolve(null),
   ]);
   const tabs: SubTabItem[] = [
     { key: "perbandingan", label: "Perbandingan progres", labelPendek: "Progres", href: "/kawal" },

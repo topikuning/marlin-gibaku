@@ -48,18 +48,37 @@ export async function sinkronKawalAction(_prev: KawalAksiState, _formData: FormD
   }
 }
 
-/** Nama lokasi Kawal dari snapshot terbaru yang memuatnya – untuk pesan hasil. */
+/**
+ * Nama lokasi Kawal untuk pesan hasil, dan apakah barisnya pernah masuk
+ * snapshot (= sudah punya angka). Baris yang hanya ada di daftar baris
+ * terbaru (DECISIONS 818) baru punya angka sesudah sinkron berikutnya.
+ */
+async function barisKawal(kawalId: number): Promise<{ nama: string; adaAngka: boolean } | null> {
+  const [snap, daftar] = await Promise.all([
+    db.kawalLocationSnapshot.findFirst({
+      where: { kawalId },
+      orderBy: { snapshot: { capturedAt: "desc" } },
+      select: { namaKnmp: true },
+    }),
+    db.kawalLatestRow.findUnique({ where: { kawalId }, select: { namaKnmp: true } }),
+  ]);
+  if (snap) return { nama: snap.namaKnmp, adaAngka: true };
+  return daftar ? { nama: daftar.namaKnmp, adaAngka: false } : null;
+}
+
 async function namaKawal(kawalId: number): Promise<string | null> {
-  const b = await db.kawalLocationSnapshot.findFirst({
-    where: { kawalId },
-    orderBy: { snapshot: { capturedAt: "desc" } },
-    select: { namaKnmp: true },
-  });
-  return b?.namaKnmp ?? null;
+  return (await barisKawal(kawalId))?.nama ?? null;
 }
 
 const skemaPeta = z.discriminatedUnion("aksi", [
-  z.object({ aksi: z.literal("pasangkan"), kawalId: z.coerce.number().int().positive(), locationId: z.uuid() }),
+  z.object({
+    aksi: z.literal("pasangkan"),
+    kawalId: z.coerce.number().int().positive(),
+    locationId: z.uuid(),
+    // "lokasi" = dipilih dari sisi lokasi MARLIN tanpa pasangan (DECISIONS 818):
+    // baris Kawal yang sudah diputuskan tidak boleh tergeser diam-diam dari sana.
+    arah: z.enum(["kawal", "lokasi"]).default("kawal"),
+  }),
   z.object({ aksi: z.literal("bukan_marlin"), kawalId: z.coerce.number().int().positive() }),
   z.object({ aksi: z.literal("kembalikan"), kawalId: z.coerce.number().int().positive() }),
 ]);
@@ -67,15 +86,18 @@ const skemaPeta = z.discriminatedUnion("aksi", [
 export async function petaKawalAction(_prev: KawalAksiState, formData: FormData): Promise<KawalAksiState> {
   const p = skemaPeta.safeParse({
     aksi: formData.get("aksi"),
-    kawalId: formData.get("kawalId"),
+    kawalId: formData.get("kawalId") || undefined,
     locationId: formData.get("locationId") || undefined,
+    arah: formData.get("arah") || undefined,
   });
   if (!p.success) {
     return {
       error:
         formData.get("aksi") === "pasangkan" && !formData.get("locationId")
           ? "Pilih lokasi MARLIN-nya dulu."
-          : "Isian tidak dikenali. Muat ulang halaman, lalu coba lagi.",
+          : formData.get("aksi") === "pasangkan" && !formData.get("kawalId")
+            ? "Pilih baris Kawal-nya dulu."
+            : "Isian tidak dikenali. Muat ulang halaman, lalu coba lagi.",
     };
   }
   const d = p.data;
@@ -93,6 +115,18 @@ export async function petaKawalAction(_prev: KawalAksiState, formData: FormData)
       });
       if (!lokasi) return { error: "Lokasi MARLIN tidak ditemukan." };
       await requireLocationAccess(user, lokasi.id);
+      const baris = await barisKawal(d.kawalId);
+      if (!baris) return { error: "Baris Kawal ini tidak ada di data Kawal yang tersimpan. Muat ulang halaman." };
+      if (d.arah === "lokasi" && sebelum?.status === "bukan_marlin") {
+        return {
+          error: `${baris.nama} sedang ditandai bukan lokasi MARLIN. Kembalikan dulu dari daftar Bukan lokasi MARLIN.`,
+        };
+      }
+      if (d.arah === "lokasi" && sebelum?.locationId && sebelum.locationId !== lokasi.id) {
+        return {
+          error: `${baris.nama} sudah berpasangan dengan lokasi MARLIN lain. Ubah pasangan itu dari daftar Sudah berpasangan.`,
+        };
+      }
       try {
         await db.kawalLocationMap.upsert({
           where: { kawalId: d.kawalId },
@@ -105,10 +139,18 @@ export async function petaKawalAction(_prev: KawalAksiState, formData: FormData)
         }
         throw err;
       }
-      await audit(user.id, "kawal.peta", "location", lokasi.id, { aksi: d.aksi, kawalId: d.kawalId, sebelum });
+      await audit(user.id, "kawal.peta", "location", lokasi.id, {
+        aksi: d.aksi,
+        arah: d.arah,
+        kawalId: d.kawalId,
+        sebelum,
+      });
       segarkan();
-      const nama = await namaKawal(d.kawalId);
-      return { success: `${nama ?? "Lokasi Kawal"} dipasangkan dengan ${lokasi.name}.` };
+      return {
+        success:
+          `${baris.nama} dipasangkan dengan ${lokasi.name}.` +
+          (baris.adaAngka ? "" : " Angka Kawal-nya muncul sesudah sinkron berikutnya. Tekan Sinkron sekarang bila ingin segera."),
+      };
     }
 
     if (d.aksi === "bukan_marlin") {

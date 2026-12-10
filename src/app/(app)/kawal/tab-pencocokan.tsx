@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Card, CardBody, CardHeader, type ComboOption } from "@/components/ui";
-import type { DataPencocokan, KandidatTampil, LokasiPilihan } from "@/lib/kawal/queries";
-import { FormPasangkan, TombolKembalikan } from "./pencocokan-client";
+import type { UsulanBaris } from "@/lib/kawal/cocok";
+import type { BarisKawalTampil, DataPencocokan, KandidatTampil, LokasiPilihan } from "@/lib/kawal/queries";
+import { FormPasangkan, PasangkanLokasiBebas, TombolKembalikan } from "./pencocokan-client";
 
 function labelLokasi(l: LokasiPilihan): string {
   return `${l.nama} – ${l.paket} · ${l.kabupaten}`;
@@ -27,8 +28,28 @@ function opsiUntuk(kandidat: KandidatTampil[], bebas: LokasiPilihan[], tambahan?
   ];
 }
 
-function WilayahKawal({ b }: { b: { desa: string | null; kecamatan: string | null; kabupaten: string; provinsi: string | null } }) {
-  return <>{[b.desa, b.kecamatan, b.kabupaten, b.provinsi].filter(Boolean).join(", ")}</>;
+type Wilayah = { desa: string | null; kecamatan: string | null; kabupaten: string; provinsi: string | null };
+
+function teksWilayah(b: Wilayah): string {
+  return [b.desa, b.kecamatan, b.kabupaten, b.provinsi].filter(Boolean).join(", ");
+}
+
+function WilayahKawal({ b }: { b: Wilayah }) {
+  return <>{teksWilayah(b)}</>;
+}
+
+function labelBaris(b: BarisKawalTampil): string {
+  return `${b.namaKnmp} · ${teksWilayah(b)}`;
+}
+
+/** Petunjuk usulan baris Kawal untuk lokasi MARLIN (DECISIONS 818). */
+function petunjukUsulan(u: UsulanBaris): string {
+  const bagian: string[] = [];
+  if (u.namaSama) bagian.push("nama sama");
+  else if (u.mirip) bagian.push("nama mirip");
+  bagian.push(u.kabupatenSama ? "kabupaten sama" : "kabupaten beda");
+  if (u.jarakKm != null) bagian.push(`${u.jarakKm.toLocaleString("id-ID", { maximumFractionDigits: 1 })} km`);
+  return bagian.join(", ");
 }
 
 /**
@@ -152,20 +173,49 @@ export function TabPencocokan({ data }: { data: DataPencocokan }) {
         <Card>
           <CardHeader
             title={`Lokasi MARLIN tanpa pasangan (${data.lokasiBebas.length})`}
-            subtitle="Tidak ada baris Kawal yang menunjuk ke lokasi ini. Bisa karena namanya ditulis jauh berbeda, atau lokasinya memang tidak ada di Kawal."
+            subtitle="Tidak ada baris Kawal yang dikenali untuk lokasi ini, biasanya karena namanya ditulis lain. Pilih baris Kawal-nya sendiri; usulan teratas diambil dari nama yang mirip dan titik yang dekat. Bila lokasinya memang tidak ada di Kawal, biarkan saja."
           />
           <CardBody>
-            <details>
-              <summary className="cursor-pointer text-[13px] text-primary">Tampilkan daftar</summary>
-              <ul className="mt-2 grid gap-x-6 gap-y-1 text-[13px] text-ink-muted sm:grid-cols-2">
-                {data.lokasiBebas.map((l) => (
-                  <li key={l.id}>{labelLokasi(l)}</li>
-                ))}
-              </ul>
-            </details>
+            <LokasiTanpaPasangan data={data} />
           </CardBody>
         </Card>
       ) : null}
     </div>
+  );
+}
+
+function LokasiTanpaPasangan({ data }: { data: DataPencocokan }) {
+  const pilih = data.pilihKawal;
+  if (!pilih || pilih.baris.length === 0) {
+    return (
+      <div className="space-y-2">
+        <p className="text-[13px] text-ink-muted">
+          {pilih && !pilih.daftarAda
+            ? "Daftar baris Kawal untuk dipilih belum ada. Tekan Sinkron sekarang sekali, lalu pasangkan dari sini."
+            : "Semua baris Kawal sudah berpasangan atau ditandai bukan lokasi MARLIN."}
+        </p>
+        <ul className="grid gap-x-6 gap-y-1 text-[13px] text-ink-muted sm:grid-cols-2">
+          {data.lokasiBebas.map((l) => (
+            <li key={l.id}>{labelLokasi(l)}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  const perId = new Map(pilih.baris.map((b) => [b.kawalId, b]));
+  return (
+    <PasangkanLokasiBebas
+      baris={pilih.baris.map((b) => ({ kawalId: b.kawalId, label: labelBaris(b) }))}
+      lokasi={pilih.perLokasi.map(({ lokasi, usulan, sekabupaten }) => ({
+        id: lokasi.id,
+        nama: lokasi.nama,
+        keterangan: `${lokasi.paket} · ${[lokasi.desa, lokasi.kabupaten].filter(Boolean).join(", ")}`,
+        usulan: usulan.flatMap((u) => {
+          const b = perId.get(u.kawalId);
+          return b ? [{ kawalId: u.kawalId, label: `Usulan: ${labelBaris(b)} (${petunjukUsulan(u)})` }] : [];
+        }),
+        sekabupaten,
+      }))}
+    />
   );
 }
