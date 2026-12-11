@@ -53,7 +53,7 @@ const ids = { orgId: "", lokasiA: "", lokasiB: "", lokasiC: "" };
 
 async function bersihKawal() {
   await db.$executeRawUnsafe(
-    "TRUNCATE TABLE kawal_sarana_snapshots, kawal_location_snapshots, kawal_snapshots, kawal_location_maps, kawal_sync_runs",
+    "TRUNCATE TABLE kawal_sarana_snapshots, kawal_location_snapshots, kawal_snapshots, kawal_location_maps, kawal_sync_runs, kawal_latest_rows",
   );
   // Cookie "ingat saya" sisa berkas uji lain akan dipakai lebih dulu (DECISIONS 769).
   await db.appSetting.deleteMany({
@@ -96,7 +96,7 @@ beforeAll(async () => {
   ids.lokasiA = (await lokasi(p1.id, "Bajo", "Bajo", "Kabupaten Contoh")).id;
   ids.lokasiB = (await lokasi(p1.id, "Ketapang", "Ketapang", "Contoh")).id;
   await lokasi(p1.id, "Pasir Putih", "Pasir Putih", "Contoh");
-  // Paket 2: satu lokasi, nama & desanya ditulis lain dari Kawal.
+  // Paket 2: satu lokasi, nama & desanya ditulis lain dari Kawal (bukan sekadar beda spasi – itu sama, DECISIONS 818).
   ids.lokasiC = (await lokasi(p2.id, "Lokasi C", "Sumbermakmur", "Contoh")).id;
   await setAkunKawal({ alamat: "https://kawal.contoh.test", akun: "kontraktor@contoh.test", sandi: "rahasia" });
 });
@@ -111,7 +111,7 @@ const RESPON_DASAR = () =>
   responsKawal([
     barisKawal({ id: 1, desa: "Desa Bajo", kabupaten: "Kab. Contoh", kontrak: `ktr/a/${suffix}`, actual: 6 }),
     barisKawal({ id: 2, desa: "Ketapang", kabupaten: "Kabupaten Contoh", kontrak: `KTR/A/${suffix}`, actual: 9 }),
-    barisKawal({ id: 3, desa: "Sumber Makmur", kabupaten: "Contoh", kontrak: `KTR/B/${suffix}` }),
+    barisKawal({ id: 3, desa: "Makmur Jaya", kabupaten: "Contoh", kontrak: `KTR/B/${suffix}` }),
     // Nama sama di kabupaten lain, tanpa kontrak yang cocok → antrean.
     barisKawal({ id: 4, desa: "Pasir Putih", kabupaten: "Kabupaten Seberang", kontrak: "KTR/LAIN/1" }),
     // Milik entitas lain sama sekali → dibuang.
@@ -151,9 +151,15 @@ describe("sinkron Kawal", () => {
 
     const run = await db.kawalSyncRun.findFirstOrThrow({ where: { id: r.runId } });
     expect(run).toMatchObject({ outcome: "berhasil", rowCount: 5, matchedCount: 3, queueCount: 1, discardedCount: 1 });
+
+    // Daftar baris terbaru memuat SEMUA baris, termasuk yang dibuang dari
+    // snapshot – identitasnya saja (DECISIONS 818).
+    const daftar = await db.kawalLatestRow.findMany({ orderBy: { kawalId: "asc" } });
+    expect(daftar.map((d) => d.kawalId)).toEqual([1, 2, 3, 4, 5]);
+    expect(daftar[4]).toMatchObject({ desa: "Jauh", kabupaten: "Entah" });
   });
 
-  it("tidak ada satu pun nilai pribadi atau baris yang dibuang di basis data", async () => {
+  it("tidak ada satu pun nilai pribadi di basis data; baris yang dibuang hanya tersisa identitasnya", async () => {
     const isi = JSON.stringify(
       await db.$queryRawUnsafe(
         `SELECT row_to_json(t)::text AS j FROM (
@@ -166,6 +172,15 @@ describe("sinkron Kawal", () => {
     expect(isi).not.toContain("rahasia.jpg");
     expect(isi).not.toContain("KTR/LAIN/2");
     expect(isi).not.toContain("Jauh");
+
+    // Daftar baris terbaru (818): nama & wilayah boleh, kontrak/angka/pribadi tidak.
+    const daftar = JSON.stringify(
+      await db.$queryRawUnsafe(`SELECT row_to_json(d)::text AS j FROM kawal_latest_rows d`),
+    );
+    expect(daftar).toContain("Jauh");
+    for (const v of Object.values(RAHASIA)) expect(daftar, v).not.toContain(v);
+    expect(daftar).not.toContain("rahasia.jpg");
+    expect(daftar).not.toContain("KTR/");
   });
 
   it("isi sama → tidak ada snapshot baru (idempoten), putarannya tetap tercatat", async () => {
@@ -271,5 +286,30 @@ describe("sinkron Kawal", () => {
       select: { nilai: true },
     });
     expect(sarana.map((s) => s.nilai)).toEqual([1_500_000_000n, null]);
+  });
+
+  /*
+   * Tarikan produksi 2026-12-11: satu `nilai_add2_kontrak_penyedia` teks bukan
+   * angka menahan seluruh 1.069 baris (DECISIONS 819).
+   */
+  it("nilai adendum bukan angka → tetap tersimpan, nilai kosong, dicatat di putaran", async () => {
+    const data = RESPON_DASAR();
+    const baris0 = (data.data as Record<string, unknown>[])[0];
+    baris0.nilai_add2_kontrak_penyedia = "lihat adendum";
+    baris0.progres_final = 9.5;
+    respons = data;
+    const r = await sinkronKawal({ pemicu: "cron", fetchFn: fetchTiruan });
+    expect(r.status).toBe("berhasil");
+    expect(r.pesan).not.toContain("lihat adendum");
+    const run = await db.kawalSyncRun.findFirstOrThrow({ where: { id: r.runId } });
+    expect(run.outcome).toBe("berhasil");
+    expect(run.error).toBeNull();
+    expect(run.catatan).toContain("Baris 1 (id Kawal 1): nilai_add2_kontrak_penyedia bukan angka – disimpan kosong.");
+    const snap = await db.kawalLocationSnapshot.findFirstOrThrow({
+      where: { snapshotId: run.snapshotId!, kawalId: 1 },
+      select: { nilaiAdd2: true, actualPct: true },
+    });
+    expect(snap.nilaiAdd2).toBeNull();
+    expect(Number(snap.actualPct)).toBe(9.5);
   });
 });
