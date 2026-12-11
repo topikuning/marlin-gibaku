@@ -19,10 +19,10 @@ import { PETA_PERAN_KAWAL, PERAN_PENGAWAS } from "./peran";
  * - Angka boleh datang sebagai angka atau teks angka – Kawal sendiri memakai
  *   keduanya (mis. `nilai_lokasi` angka, `nilai_add1_kontrak_penyedia` teks).
  *   Rupiah boleh berformat (`1.250.000`, `Rp 1.250.000,-`) – DECISIONS 700.
- * - SATU pengecualian dari "gagal keras": `nilai` sarana berupa teks yang
- *   bukan angka sama sekali disimpan kosong dan DICATAT (DECISIONS 700). Field
- *   itu tidak dipakai di layar mana pun, dan satu sarana dari 893 tidak boleh
- *   menahan seluruh 96 lokasi.
+ * - Pengecualian dari "gagal keras": `nilai` sarana (DECISIONS 700) dan
+ *   `nilai_add1..3_kontrak_penyedia` (DECISIONS 819) berupa teks yang bukan
+ *   angka sama sekali disimpan kosong dan DICATAT. Field itu tidak dipakai di
+ *   layar mana pun, dan satu nilai tidak boleh menahan seluruh tarikan.
  * - PERSONEL dan adendum (DECISIONS 808) dibaca LONGGAR:
  *   hilang atau tipenya aneh = kosong + catatan, tidak pernah menahan sinkron
  *   progres. Nomor HP hanya dari daftar putih tiga peran pengawas
@@ -784,6 +784,37 @@ function longgarkanNilaiSarana(
   return catatan.length ? { mentah: { ...mentah, sarpras: baru }, catatan } : { mentah, catatan };
 }
 
+/**
+ * Nilai adendum tingkat lokasi (DECISIONS 819). Rujukan saja seperti adendum
+ * lain di 808: hanya disimpan di snapshot, tidak dipakai di layar atau angka
+ * mana pun.
+ */
+const RUPIAH_ADENDUM = [
+  "nilai_add1_kontrak_penyedia",
+  "nilai_add2_kontrak_penyedia",
+  "nilai_add3_kontrak_penyedia",
+] as const;
+
+/**
+ * Nilai adendum berupa teks yang bukan rupiah → kosong + catatan, sama dengan
+ * `nilai` sarana (DECISIONS 700 → 819). Tipe lain (objek/daftar) tetap ditolak
+ * skema ketat. Catatan hanya menyebut letaknya, tidak pernah isinya.
+ */
+function longgarkanNilaiAdendum(
+  mentah: Record<string, unknown>,
+  label: string,
+): { mentah: Record<string, unknown>; catatan: string[] } {
+  const catatan: string[] = [];
+  let baru = mentah;
+  for (const field of RUPIAH_ADENDUM) {
+    const v = mentah[field];
+    if (typeof v !== "string" || v.trim() === "" || bacaRupiahTeks(v) !== undefined) continue;
+    catatan.push(`${label}: ${field} bukan angka – disimpan kosong.`);
+    baru = { ...baru, [field]: null };
+  }
+  return { mentah: baru, catatan };
+}
+
 /** Batas masalah yang dilaporkan – sisanya diringkas jumlahnya. */
 const MASALAH_MAKS = 8;
 
@@ -821,8 +852,9 @@ export function parseResponsKawal(body: unknown): HasilParse {
       catat(`${label}: field ${hilang.join(", ")} tidak ada.`);
       return;
     }
-    const longgar = longgarkanNilaiSarana(mentah, label);
-    const r = baris.safeParse(longgar.mentah);
+    const longgarSarana = longgarkanNilaiSarana(mentah, label);
+    const longgarAdendum = longgarkanNilaiAdendum(longgarSarana.mentah, label);
+    const r = baris.safeParse(longgarAdendum.mentah);
     if (!r.success) {
       for (const iss of r.error.issues) {
         const field = iss.path.map(String).join(".") || "(baris)";
@@ -841,7 +873,7 @@ export function parseResponsKawal(body: unknown): HasilParse {
       personel: personelKawal(mentah, lacak),
       adendum: adendumKawal(mentah, lacak),
     });
-    catatan.push(...longgar.catatan);
+    catatan.push(...longgarSarana.catatan, ...longgarAdendum.catatan);
   });
   if (lebih > 0) masalah.push(`…dan ${lebih} masalah lain.`);
   if (masalah.length) return { ok: false, masalah };

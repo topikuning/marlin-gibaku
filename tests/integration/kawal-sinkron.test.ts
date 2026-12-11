@@ -287,4 +287,29 @@ describe("sinkron Kawal", () => {
     });
     expect(sarana.map((s) => s.nilai)).toEqual([1_500_000_000n, null]);
   });
+
+  /*
+   * Tarikan produksi 2026-12-11: satu `nilai_add2_kontrak_penyedia` teks bukan
+   * angka menahan seluruh 1.069 baris (DECISIONS 819).
+   */
+  it("nilai adendum bukan angka → tetap tersimpan, nilai kosong, dicatat di putaran", async () => {
+    const data = RESPON_DASAR();
+    const baris0 = (data.data as Record<string, unknown>[])[0];
+    baris0.nilai_add2_kontrak_penyedia = "lihat adendum";
+    baris0.progres_final = 9.5;
+    respons = data;
+    const r = await sinkronKawal({ pemicu: "cron", fetchFn: fetchTiruan });
+    expect(r.status).toBe("berhasil");
+    expect(r.pesan).not.toContain("lihat adendum");
+    const run = await db.kawalSyncRun.findFirstOrThrow({ where: { id: r.runId } });
+    expect(run.outcome).toBe("berhasil");
+    expect(run.error).toBeNull();
+    expect(run.catatan).toContain("Baris 1 (id Kawal 1): nilai_add2_kontrak_penyedia bukan angka – disimpan kosong.");
+    const snap = await db.kawalLocationSnapshot.findFirstOrThrow({
+      where: { snapshotId: run.snapshotId!, kawalId: 1 },
+      select: { nilaiAdd2: true, actualPct: true },
+    });
+    expect(snap.nilaiAdd2).toBeNull();
+    expect(Number(snap.actualPct)).toBe(9.5);
+  });
 });

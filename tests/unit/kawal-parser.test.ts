@@ -232,7 +232,40 @@ describe("parser Kawal", () => {
     expect(serialisasi(r)).not.toContain("menunggu adendum");
   });
 
-  it("kelonggaran itu HANYA untuk nilai sarana: rupiah lokasi & tipe lain tetap ketat", () => {
+  /*
+   * Tarikan produksi 2026-12-11: "Baris 41 (id Kawal 147), field
+   * nilai_add2_kontrak_penyedia: harus angka" – satu nilai adendum menahan
+   * seluruh 1.069 baris (DECISIONS 819).
+   */
+  it("nilai adendum yang bukan angka tidak menggagalkan tarikan: disimpan kosong, dicatat tanpa isinya", () => {
+    const b = barisKawal({ id: 147 });
+    const r = parseResponsKawal(
+      responsKawal([
+        barisKawal({ id: 1 }),
+        { ...b, nilai_add1_kontrak_penyedia: "Rp 1.250.000,-", nilai_add2_kontrak_penyedia: "-", nilai_add3_kontrak_penyedia: "belum ada" },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.baris).toHaveLength(2);
+    expect(r.baris[1]).toMatchObject({ kawalId: 147, nilaiAdd1: 1_250_000n, nilaiAdd2: null, nilaiAdd3: null });
+    expect(catatanLain(r.catatan)).toEqual([
+      "Baris 2 (id Kawal 147): nilai_add2_kontrak_penyedia bukan angka – disimpan kosong.",
+      "Baris 2 (id Kawal 147): nilai_add3_kontrak_penyedia bukan angka – disimpan kosong.",
+    ]);
+    expect(serialisasi(r)).not.toContain("belum ada");
+  });
+
+  it("nilai adendum bertipe objek tetap ditolak", () => {
+    const r = parseResponsKawal(responsKawal([{ ...barisKawal({ id: 14 }), nilai_add2_kontrak_penyedia: { a: 1 } }]));
+    expect(r.ok).toBe(false);
+    if (!r.ok)
+      expect(r.masalah).toEqual([
+        "Baris 1 (id Kawal 14), field nilai_add2_kontrak_penyedia: tipenya berubah (sekarang objek).",
+      ]);
+  });
+
+  it("kelonggaran itu HANYA untuk nilai sarana & adendum: rupiah lokasi & tipe lain tetap ketat", () => {
     const b = barisKawal({ id: 13 });
     const [s0] = b.sarpras as Record<string, unknown>[];
     const lokasi = parseResponsKawal(responsKawal([{ ...b, nilai_lokasi: "menunggu adendum" }]));
