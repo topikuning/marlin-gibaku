@@ -94,6 +94,7 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 820 | 2026-12-15 | Minggu prestasi termin mengikuti persen yang diketik di Progres laporan konsultan (minggu pertama kurva-S MARLIN mencapainya, dibandingkan seperti tampil satu desimal); berkas termin diisi sampai akhir minggu itu; kosong → ambang (722); pilihan manual tidak lagi digeser; server tidak berubah |
 | 819 | 2026-12-11 | Sinkron Kawal: `nilai_add1..3_kontrak_penyedia` berupa teks bukan angka disimpan kosong + catatan (seperti nilai sarana 700), tidak lagi menggagalkan tarikan; tipe objek/daftar dan field lain tetap ketat |
 | 818 | 2026-12-10 | Lokasi MARLIN tanpa pasangan dipasangkan dari sisinya sendiri (usulan: nama sama/mirip, titik dekat; baris yang sudah diputuskan ditolak); nama dibandingkan tanpa spasi; semua baris Kawal disimpan identitasnya saja di `kawal_latest_rows` (tanpa kontrak, angka, data pribadi) |
 | 817 | 2026-12-09 | Progres Kawal per paket: ditimbang RAB aktif (bobot = progres agregat MARLIN), populasi = progres agregat tanpa lokasi tanpa RAB/belum berpasangan/tanpa angka (disebut), MARLIN pembanding dari lokasi yang sama, belum mulai tetap ikut; kolom di daftar paket, kartu di ringkasan paket, tabel per paket di `/kawal`; hanya `kawal.view` |
