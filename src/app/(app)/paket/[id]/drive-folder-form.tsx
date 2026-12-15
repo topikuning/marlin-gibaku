@@ -3,11 +3,12 @@
 import { useAksi } from "@/lib/aksi-klien";
 
 
-import { FolderTree, HardDriveUpload } from "lucide-react";
+import { FolderTree, HardDriveUpload, Images } from "lucide-react";
 import { Banner, Button, HelpText, Input, Label } from "@/components/ui";
 import {
   setPackageDriveFolderAction,
   siapkanFolderDriveAction,
+  unggahSemuaFotoDokumentasiAction,
   type GDriveActionState,
 } from "@/lib/gdrive/actions";
 
@@ -94,6 +95,32 @@ export function SiapkanFolderDrive({ packageId }: { packageId: string }) {
       <Button type="submit" size="sm" variant="secondary" loading={pending}>
         {pending ? null : <FolderTree aria-hidden className="size-4" />}
         Siapkan folder Drive
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * Unggah semua foto dokumentasi paket ke Drive, APA PUN status laporannya
+ * (DECISIONS 821) – draft dan dikirim ikut, bukan hanya final. PDF laporan
+ * tidak ikut. Aman ditekan berulang: foto yang sudah ada di Drive dilewati.
+ */
+export function UnggahFotoDokumentasi({ packageId }: { packageId: string }) {
+  const [state, action, pending] = useAksi<GDriveActionState>(unggahSemuaFotoDokumentasiAction, undefined);
+  return (
+    <form action={action} className="space-y-2">
+      {state?.error ? <Banner tone="error" title={state.error} /> : null}
+      {state?.success ? <Banner tone="success" title={state.success} /> : null}
+      <input type="hidden" name="packageId" value={packageId} />
+      <p className="text-[13px] text-ink-muted">
+        Semua foto laporan harian paket ini naik ke Drive, apa pun status laporannya: draft, dikirim, perlu
+        koreksi, disetujui, atau final. Fotonya masuk ke folder Foto di 3. LAPORAN HARIAN, dan pintasannya ke
+        6. DOKUMENTASI per bangunan. PDF laporan tidak ikut; itu tetap naik saat laporannya final. Foto yang
+        sudah ada di Drive dilewati, jadi tombol ini aman ditekan lagi.
+      </p>
+      <Button type="submit" size="sm" variant="secondary" loading={pending}>
+        {pending ? null : <Images aria-hidden className="size-4" />}
+        Unggah semua foto dokumentasi
       </Button>
     </form>
   );

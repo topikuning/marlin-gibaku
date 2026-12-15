@@ -217,12 +217,18 @@ function tidur(ms: number): Promise<void> {
 export async function photoItems(
   photos: { r2Key: string; id?: string }[],
   naming: { dateKey: string; locationName: string },
+  /**
+   * Hanya foto ini yang diambil (DECISIONS 821). Nomor berkasnya tetap nomor
+   * urut di SELURUH laporan, jadi daftar `photos` tetap dikirim utuh.
+   */
+  hanya?: ReadonlySet<string>,
 ): Promise<{ items: UploadItem[]; skipped: number }> {
   const items: UploadItem[] = [];
   let skipped = 0;
   let i = 0;
   for (const p of photos) {
     i++;
+    if (hanya && !(p.id && hanya.has(p.id))) continue;
     const { ext, mime } = photoMimeFromKey(p.r2Key);
     try {
       const data = await r2GetFotoBercap(p.r2Key);

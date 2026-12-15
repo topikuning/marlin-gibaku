@@ -138,7 +138,9 @@ export function GDriveOtomatisPanel({
                     ? `harian ${m.periode} (ganti PDF, cuaca diperbarui)`
                     : m.kind === "berkas_termin"
                       ? `berkas ${m.periode}`
-                      : `mingguan ke-${m.periode}`}{" "}
+                      : m.kind === "foto_harian"
+                        ? `foto dokumentasi ${m.periode}`
+                        : `mingguan ke-${m.periode}`}{" "}
                 –{" "}
                 {m.error ?? "penyebab tidak tercatat"}
               </li>

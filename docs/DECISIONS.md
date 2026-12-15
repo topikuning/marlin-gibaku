@@ -94,6 +94,7 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 821 | 2026-12-15 | Tombol "Unggah semua foto dokumentasi" (laci Folder Drive paket): foto semua laporan harian, APA PUN statusnya, naik ke folder Foto harian + shortcut 6. DOKUMENTASI per bangunan; PDF tidak ikut; yang sudah tepat dilewati, berkas usang milik MARLIN dibuang; jalur 666/termin tetap final saja |
 | 820 | 2026-12-15 | Minggu prestasi termin mengikuti persen yang diketik di Progres laporan konsultan (minggu pertama kurva-S MARLIN mencapainya, dibandingkan seperti tampil satu desimal); berkas termin diisi sampai akhir minggu itu; kosong → ambang (722); pilihan manual tidak lagi digeser; server tidak berubah |
 | 819 | 2026-12-11 | Sinkron Kawal: `nilai_add1..3_kontrak_penyedia` berupa teks bukan angka disimpan kosong + catatan (seperti nilai sarana 700), tidak lagi menggagalkan tarikan; tipe objek/daftar dan field lain tetap ketat |
 | 818 | 2026-12-10 | Lokasi MARLIN tanpa pasangan dipasangkan dari sisinya sendiri (usulan: nama sama/mirip, titik dekat; baris yang sudah diputuskan ditolak); nama dibandingkan tanpa spasi; semua baris Kawal disimpan identitasnya saja di `kawal_latest_rows` (tanpa kontrak, angka, data pribadi) |
