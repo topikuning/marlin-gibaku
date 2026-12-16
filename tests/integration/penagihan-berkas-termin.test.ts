@@ -112,6 +112,11 @@ vi.mock("@/lib/gdrive/client", () => {
       return id;
     },
     metaBerkas: async (id: string) => {
+      if (id.startsWith("drive-sibuk-")) {
+        const e = new GDriveError("Backend Error");
+        (e as { status: number | null }).status = 503;
+        throw e;
+      }
       const ada = [...isiDrive.values()].some((ids) => ids.includes(id));
       return ada ? { id, ...metaDrive.get(id)! } : null;
     },
@@ -122,6 +127,8 @@ vi.mock("@/lib/gdrive/client", () => {
     },
     // Pintasan "6. DOKUMENTASI" dari unggah foto laporan harian (DECISIONS 666/821).
     buangPintasan: async (id: string) => {
+      for (const [k, ids] of isiDrive) isiDrive.set(k, ids.filter((x) => x !== id));
+      metaDrive.delete(id);
       pintasan = pintasan.filter((x) => x.id !== id);
     },
     ubahPintasan: async () => {},
@@ -643,7 +650,9 @@ describe("jalankanAntreanTermin", () => {
   });
 
   it("laporan dibuka kembali (tidak final): fotonya TETAP dipasang di dokumentasi termin (DECISIONS 822)", async () => {
-    await db.dailyReport.updateMany({ where: { location: { packageId }, status: "final" }, data: { status: "disetujui" } });
+    const dibuka = await db.dailyReport.findMany({ where: { location: { packageId }, status: "final" }, select: { id: true } });
+    const ids = dibuka.map((x) => x.id);
+    await db.dailyReport.updateMany({ where: { id: { in: ids } }, data: { status: "disetujui" } });
     try {
       await antrekanBerkasTermin(packageId, 1, sesi());
       await jalankanAntreanTermin({ packageId, terminKe: 1 });
@@ -656,7 +665,7 @@ describe("jalankanAntreanTermin", () => {
       });
       expect(dok.map((d) => d.status)).toEqual(["sukses", "sukses"]);
     } finally {
-      await db.dailyReport.updateMany({ where: { location: { packageId }, status: "disetujui" }, data: { status: "final" } });
+      await db.dailyReport.updateMany({ where: { id: { in: ids } }, data: { status: "final" } });
     }
   });
 });
@@ -812,6 +821,14 @@ describe("lima surat otomatis dari tombol Siapkan berkas (DECISIONS 724)", () =>
     const terminSatu = async () =>
       (await pekerjaan()).filter((x) => x.periode.startsWith("1|") && !x.refKey.startsWith("buang>"));
     await db.gDriveJob.updateMany({ where: { packageId, kind: "berkas_termin" }, data: { status: "sukses" } });
+
+    // Termin 3 belum punya progres konsultan DAN data surat kurang: keduanya
+    // disebut dalam satu tekanan, bukan satu per satu.
+    const g = await siapkanBerkasTerminAction(undefined, form(3, LIMA));
+    expect(g?.tautan?.href).toBe(`/paket/${packageId}/termin?termin=3#progres-konsultan`);
+    expect(g?.peringatan).toMatch(/^Kota penulisan surat/);
+    expect(g?.kurang?.[0].href).toBe(`/paket/${packageId}/termin#data-surat`);
+
     const r = await siapkanBerkasTerminAction(undefined, form(1, LIMA));
     expect(r?.error).toBeUndefined();
     expect(r?.success).toMatch(/berkas Termin 1 sedang disiapkan/);
@@ -955,6 +972,17 @@ describe("dokumen kontrak yang sudah ada di Drive KKP", () => {
     // tanggal uji melewati batas bulannya (gerbang 2026-11-26).
     const j = (await pekerjaan()).find((x) => x.periode.startsWith("1|berkas|") && x.status !== "sukses");
     expect(j?.lastError).toMatch(/sudah tidak ada atau ada di Sampah/);
+    await db.document.delete({ where: { id: spk } });
+  });
+
+  it("Drive sedang menolak saat berkas aslinya diperiksa: dicoba lagi nanti, TIDAK dibatalkan sebagai 'sudah tidak ada'", async () => {
+    const spk = await dariDrive("SPK 003", "kontrak", "drive-sibuk-1");
+    await antrekanBerkasTermin(packageId, 1, sesi());
+    await jalankanAntreanTermin({ packageId, terminKe: 1 });
+    const j = (await pekerjaan()).find((x) => x.periode.startsWith("1|berkas|") && x.status !== "sukses");
+    expect(j?.status).toBe("menunggu");
+    expect(j?.lastError).not.toMatch(/sudah tidak ada/);
+    expect(pintasan.some((x) => x.targetId === "drive-sibuk-1")).toBe(false);
     await db.document.delete({ where: { id: spk } });
   });
 });

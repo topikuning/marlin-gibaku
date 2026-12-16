@@ -76,6 +76,8 @@ export function ekstensiFoto(kunci: string): string {
  * penjelajah berkas mengurutkannya sama: 01 = paling baru.
  */
 export function namaFotoZip(input: { urut: number; waktu: Date; judul: string; kunci: string }): string {
-  const judul = bagianNamaZip(input.judul, "Foto").slice(0, 80).trim();
+  // Dipotong per KARAKTER, bukan per unit UTF-16: emoji dari papan ketik HP
+  // tidak boleh terbelah jadi karakter rusak di nama berkas.
+  const judul = Array.from(bagianNamaZip(input.judul, "Foto")).slice(0, 80).join("").trim();
   return `${String(input.urut).padStart(2, "0")} – ${waktuNamaFoto(input.waktu)} – ${judul}.${ekstensiFoto(input.kunci)}`;
 }

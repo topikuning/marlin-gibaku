@@ -69,6 +69,10 @@ describe("penamaan di dalam ZIP", () => {
     expect(namaFotoZip({ urut: 10, waktu: new Date("2026-12-10T07:05:00Z"), judul: 'Galian "A" / B', kunci: "x/y.WEBP" })).toBe(
       "10 – 2026-12-10 14.05 – Galian -A- - B.webp",
     );
+    // Judul panjang berakhir emoji di batas potong: emojinya utuh, tidak terbelah.
+    const judul = `${"a".repeat(79)}👷 sisa`;
+    const nama = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul, kunci: "x/y.jpg" });
+    expect(nama).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}👷.jpg`);
     expect(ekstensiFoto("x/y.jpeg")).toBe("jpg");
     expect(ekstensiFoto("x/y")).toBe("jpg");
   });

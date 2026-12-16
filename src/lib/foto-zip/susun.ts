@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import type { SessionUser } from "@/lib/auth/session";
 import { accessibleLocationIds } from "@/lib/auth/session";
 import { packageScopeWhere } from "@/lib/auth/scope";
+import { can } from "@/lib/authz";
+import { idLokasiDiarsipkan } from "@/lib/package/lingkup-lokasi";
 import { r2GetFotoBercap } from "@/lib/photo-stamp/cap-latar";
 import { JUMLAH_FOTO_TERAKHIR, namaFolderLokasi, namaFotoZip, pilihFotoTerakhir } from "./murni";
 
@@ -11,7 +13,9 @@ import { JUMLAH_FOTO_TERAKHIR, namaFolderLokasi, namaFotoZip, pilihFotoTerakhir 
  * ZIP "10 foto terakhir per lokasi" satu paket (DECISIONS 823).
  *
  * - Lokasi: lokasi AKTIF paket yang boleh dilihat pengguna (penugasan lokasi),
- *   satu folder per lokasi.
+ *   satu folder per lokasi. Lokasi yang pencabutannya sudah DIARSIPKAN tidak
+ *   ikut bagi yang tidak berhak melihat arsip – sama dengan halaman paket
+ *   (ketetapan user 2026-09-06: arsip tidak meninggalkan bekas di layar umum).
  * - Foto: definisi galeri Foto Lapangan – foto laporan harian atau kegiatan di
  *   lokasi itu, apa pun status laporannya. Foto Cepat yang belum dipasang ke
  *   laporan tidak ikut: belum jelas fotonya untuk apa.
@@ -21,8 +25,6 @@ import { JUMLAH_FOTO_TERAKHIR, namaFolderLokasi, namaFotoZip, pilihFotoTerakhir 
  *   "Catatan.txt", bukan didiamkan.
  */
 
-/** Calon per lokasi yang dibaca: foto terakhir menurut unggah DAN menurut potret, lalu dipilih. */
-const CALON = 40;
 /** Berkas dibaca bersamaan sebanyak ini – penyimpanan tidak dibanjiri. */
 const SEKALIGUS = 4;
 
@@ -63,20 +65,31 @@ function judulFoto(f: FotoCalon): string {
   return "Foto laporan harian";
 }
 
+/**
+ * Urutannya `exifTakenAt ?? createdAt`, yang tidak bisa diurutkan Prisma
+ * langsung. Dibagi dua kelompok yang masing-masing urut menurut kuncinya
+ * sendiri: foto TANPA waktu potret (kunci = unggah) dan foto DENGAN waktu
+ * potret (kunci = potret). N teratas gabungan pasti ada di N teratas salah
+ * satu kelompok – tepat, berapa pun foto yang diunggah sesudahnya.
+ */
 async function fotoTerakhirLokasi(locationId: string): Promise<FotoCalon[]> {
   const where = { OR: [{ report: { locationId } }, { activity: { locationId } }] };
-  const [menurutUnggah, menurutPotret] = await Promise.all([
-    db.photo.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: CALON, select: PILIH_FOTO }),
+  const n = JUMLAH_FOTO_TERAKHIR;
+  const [tanpaPotret, denganPotret] = await Promise.all([
+    db.photo.findMany({
+      where: { ...where, exifTakenAt: null },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      take: n,
+      select: PILIH_FOTO,
+    }),
     db.photo.findMany({
       where: { ...where, exifTakenAt: { not: null } },
-      orderBy: [{ exifTakenAt: "desc" }, { id: "asc" }],
-      take: CALON,
+      orderBy: [{ exifTakenAt: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      take: n,
       select: PILIH_FOTO,
     }),
   ]);
-  const unik = new Map<string, FotoCalon>();
-  for (const f of [...menurutUnggah, ...menurutPotret]) unik.set(f.id, f);
-  return pilihFotoTerakhir([...unik.values()], JUMLAH_FOTO_TERAKHIR);
+  return pilihFotoTerakhir([...tanpaPotret, ...denganPotret], n);
 }
 
 export async function susunZipFotoTerakhir(packageId: string, user: SessionUser): Promise<HasilZipFoto> {
@@ -86,11 +99,15 @@ export async function susunZipFotoTerakhir(packageId: string, user: SessionUser)
     select: { name: true },
   });
   if (!pkg) return { ok: false, status: 404, error: "Paket tidak ditemukan." };
-  const lokasi = await db.location.findMany({
+  const semuaLokasi = await db.location.findMany({
     where: { packageId, isActive: true, ...(scoped === null ? {} : { id: { in: scoped } }) },
     orderBy: { name: "asc" },
     select: { id: true, name: true },
   });
+  const arsip = can(user.role, "location_scope.archive")
+    ? new Set<string>()
+    : await idLokasiDiarsipkan(semuaLokasi.map((l) => l.id));
+  const lokasi = semuaLokasi.filter((l) => !arsip.has(l.id));
   if (lokasi.length === 0) return { ok: false, status: 404, error: "Paket ini belum punya lokasi aktif yang bisa Anda lihat." };
 
   const folder = namaFolderLokasi(lokasi);

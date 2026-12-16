@@ -562,8 +562,10 @@ export async function jalankanPekerjaanTermin(
     opts.baseUrl,
   );
   if ("batal" in berkas || "tunda" in berkas) return berkas;
-  // Pintasan ke berkas yang sudah tidak ada menunjuk ke kekosongan.
-  if ("pintasan" in berkas && !(await metaBerkas(berkas.pintasan.targetId).catch(() => null))) {
+  // Pintasan ke berkas yang sudah tidak ada menunjuk ke kekosongan. Hanya
+  // "tidak ada" (404) atau "di Sampah" yang membatalkan; galat lain (Google
+  // menahan laju, jaringan) dilempar supaya antrean mencobanya lagi.
+  if ("pintasan" in berkas && !(await metaBerkas(berkas.pintasan.targetId))) {
     return {
       batal:
         `Berkas aslinya di Drive KKP ("${berkas.pintasan.fileName}") sudah tidak ada atau ada di Sampah. ` +

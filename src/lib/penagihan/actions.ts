@@ -188,7 +188,7 @@ function kerjakanDiLatar(pkgId: string, terminKe: number): void {
   }
 }
 
-/** "Foto N laporan harian (M foto) yang belum ada di Drive diunggah lebih dulu." */
+/** "Foto dari N laporan harian yang belum ada di Drive diunggah lebih dulu." */
 function kalimatFoto(foto: { laporan: number; foto: number }): string {
   return foto.laporan
     ? ` Foto dari ${foto.laporan} laporan harian yang belum ada di Drive diunggah lebih dulu, apa pun status laporannya.`
@@ -242,7 +242,12 @@ export async function siapkanBerkasTerminAction(_prev: PenagihanState, formData:
     const r = await antrekanBerkasTermin(pkgId, terminKe, user);
     if (!r.ok) {
       if (catatanSurat || suratGagal) revalidatePath(`/paket/${pkgId}/penagihan`);
-      return galatAntre(pkgId, r, catatanSurat);
+      // Dua-duanya disebut sekaligus: orang tidak perlu menekan dua kali untuk
+      // tahu bahwa data surat juga kurang.
+      return {
+        ...galatAntre(pkgId, r, catatanSurat),
+        ...(suratGagal ? { peringatan: suratGagal.judul, kurang: suratGagal.kurang } : {}),
+      };
     }
     await audit(user.id, "penagihan.siapkan_berkas", "package", pkgId, {
       terminKe,

@@ -133,7 +133,8 @@ function KabarAksi({ state }: { state: PenagihanState }) {
         <Banner
           tone="error"
           title={state.judul ?? state.error}
-          description={state.kurang?.length ? <DaftarKurang kurang={state.kurang} /> : undefined}
+          // Daftar kurang milik spanduk peringatan bila ada (surat gagal di samping galat antrean).
+          description={state.kurang?.length && !state.peringatan ? <DaftarKurang kurang={state.kurang} /> : undefined}
           action={
             state.tautan ? (
               <Link href={state.tautan.href} className={buttonClass("secondary", "sm")}>
