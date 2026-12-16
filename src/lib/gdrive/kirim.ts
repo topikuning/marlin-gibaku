@@ -62,6 +62,17 @@ export function adalahTerhalang(v: unknown): v is Terhalang {
   return typeof v === "object" && v !== null && "error" in v;
 }
 
+/**
+ * Belum waktunya: pekerjaan lain yang ia butuhkan masih di antrean (foto
+ * dokumentasi termin menunggu fotonya naik, DECISIONS 822). Bukan kegagalan –
+ * dicoba lagi sebentar lagi tanpa menambah hitungan percobaan.
+ */
+export type Ditunda = { tunda: string };
+
+export function adalahTunda(v: unknown): v is Ditunda {
+  return typeof v === "object" && v !== null && "tunda" in v;
+}
+
 /** Rangkum beberapa batch jadi satu hasil + galat pertamanya. */
 export function rangkum(label: string, outcomes: UploadOutcome[], skipped: number): HasilUnggah {
   const gagal = outcomes.find((o) => o.firstError);

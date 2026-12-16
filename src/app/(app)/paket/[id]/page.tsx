@@ -901,7 +901,23 @@ export default async function RingkasanPaketPage({
             <CardHeader
               title="Lokasi paket"
               subtitle="Kondisi tiap lokasi tanpa harus pindah tab."
-              action={<ButtonLink href={`/paket/${pkg.id}/lokasi`}>Lihat semua</ButtonLink>}
+              action={
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Jarang dipakai, tapi sekali klik (DECISIONS 823): satu ZIP,
+                      satu folder per lokasi, 10 foto terbaru versi ber-cap. */}
+                  {can(user.role, "location.view") && lokasiTampil.length > 0 ? (
+                    <ButtonLink
+                      href={`/api/paket/${pkg.id}/foto-terakhir`}
+                      unduhan
+                      labelSibuk="Menyiapkan ZIP foto…"
+                      title="Satu ZIP, satu folder per lokasi, 10 foto terbaru tiap lokasi (versi ber-cap)"
+                    >
+                      Unduh 10 foto terakhir
+                    </ButtonLink>
+                  ) : null}
+                  <ButtonLink href={`/paket/${pkg.id}/lokasi`}>Lihat semua</ButtonLink>
+                </div>
+              }
             />
             <CardBody>
               {lokasiTampil.length === 0 ? (

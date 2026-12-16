@@ -135,7 +135,7 @@ export default async function PenagihanPage({
               ? "sekali unggah, berlaku di semua paket perusahaan ini"
               : "sekali unggah, berlaku untuk semua termin"
             : b.butir.kode === "8"
-              ? "pintasan ke foto laporan harian final per item pekerjaan, minggu termin ini – fotonya sama dengan di 6. DOKUMENTASI; lokasi yang diisi versi sendiri dilewati"
+              ? "pintasan ke foto laporan harian per item pekerjaan, minggu termin ini, apa pun status laporannya – fotonya sama dengan di 6. DOKUMENTASI; lokasi yang diisi versi sendiri dilewati"
               : b.butir.laporan
               ? "MARLIN membuatnya per lokasi saat berkas termin disiapkan, kecuali lokasi yang sudah diisi versi sendiri"
               : b.butir.kode === "12"
@@ -241,6 +241,7 @@ export default async function PenagihanPage({
               <p className="text-ink">
                 <strong>{berkasDrive.sukses}</strong> dari {berkasDrive.total} berkas sudah di Drive
                 {berkasDrive.menunggu ? ` · ${berkasDrive.menunggu} masih diproses` : ""}
+                {berkasDrive.fotoMenunggu ? ` · foto ${berkasDrive.fotoMenunggu} laporan harian masih diunggah` : ""}
                 {berkasDrive.gagal ? ` · ${berkasDrive.gagal} gagal` : ""}
                 {berkasDrive.batal ? ` · ${berkasDrive.batal} tidak bisa disusun` : ""}
                 {berkasDrive.berkasDibuang

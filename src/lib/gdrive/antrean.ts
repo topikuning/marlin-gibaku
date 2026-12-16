@@ -6,14 +6,17 @@ import { COUNTED_REPORT_STATUSES } from "@/lib/lifecycle";
 import { getPeriodBounds } from "@/lib/periodic-report";
 import { weekOfDate, type WeekPeriodMode } from "@/lib/progress-calc";
 import { getGDriveConfigDisplay } from "./config";
+import type { Prisma } from "@/generated/prisma/client";
 import {
   adalahBatal,
   adalahTerhalang,
+  adalahTunda,
   refKeyHarian,
   refKeyPeriodik,
   unggahFotoHarian,
   unggahLaporanHarian,
   unggahLaporanPeriodik,
+  type Ditunda,
   type HasilUnggah,
 } from "./kirim";
 import {
@@ -412,18 +415,47 @@ export const KIND_FOTO_HARIAN = "foto_harian";
 export async function antrekanFotoPaksa(input: {
   packageId: string;
   locationIds: string[];
+  /** Hanya laporan bertanggal di rentang ini (YYYY-MM-DD, inklusif) – foto satu termin (DECISIONS 822). */
+  rentang?: { awal: string; akhir: string };
+  /**
+   * Hanya laporan yang foto PEKERJAANNYA belum punya berkas di Drive (DECISIONS
+   * 822). Dokumentasi termin hanya butuh berkasnya ada; laporan yang fotonya
+   * sudah naik tidak perlu dikerjakan ulang setiap kali tombol termin ditekan.
+   */
+  hanyaBelumDiDrive?: boolean;
 }): Promise<{ laporan: number; foto: number }> {
   if (input.locationIds.length === 0) return { laporan: 0, foto: 0 };
-  const laporan = await db.dailyReport.findMany({
-    where: { locationId: { in: input.locationIds }, location: { packageId: input.packageId }, photos: { some: {} } },
+  const semua = await db.dailyReport.findMany({
+    where: {
+      locationId: { in: input.locationIds },
+      location: { packageId: input.packageId },
+      photos: { some: {} },
+      ...(input.rentang
+        ? { reportDate: { gte: new Date(`${input.rentang.awal}T00:00:00Z`), lte: new Date(`${input.rentang.akhir}T00:00:00Z`) } }
+        : {}),
+    },
     select: {
       reportDate: true,
       locationId: true,
       location: { select: { slug: true } },
       _count: { select: { photos: true } },
+      photos: { where: { reportItemId: { not: null } }, select: { id: true } },
     },
     orderBy: { reportDate: "desc" },
   });
+  let laporan = semua;
+  if (input.hanyaBelumDiDrive) {
+    const ids = semua.flatMap((r) => r.photos.map((p) => p.id));
+    const [unggah, pintasan] = await Promise.all([
+      db.gDriveUpload.findMany({
+        where: { kind: "laporan_harian", photoId: { in: ids }, status: "sukses", fileId: { not: null } },
+        select: { photoId: true },
+      }),
+      db.gDrivePintasanFoto.findMany({ where: { photoId: { in: ids }, targetId: { not: null } }, select: { photoId: true } }),
+    ]);
+    const ada = new Set([...unggah, ...pintasan].map((x) => x.photoId));
+    laporan = semua.filter((r) => r.photos.some((p) => !ada.has(p.id)));
+  }
   if (laporan.length === 0) return { laporan: 0, foto: 0 };
 
   const sekarang = new Date();
@@ -501,6 +533,9 @@ export async function antrekanUlangMingguan(reportId: string): Promise<boolean> 
 /** Penjaga satu proses: dua putaran bersamaan hanya menggandakan beban Drive. */
 let sedangJalan = false;
 
+/** Jeda pekerjaan yang DITUNDA sebelum dicoba lagi (DECISIONS 822). */
+export const TUNDA_MS = 60_000;
+
 type Pekerjaan = {
   id: string;
   kind: string;
@@ -546,7 +581,7 @@ async function klaim(id: string, now: Date): Promise<boolean> {
 async function jalankanSatu(
   job: Pekerjaan,
   baseUrl: string | null,
-): Promise<HasilUnggah | { error: string } | { batal: string }> {
+): Promise<HasilUnggah | { error: string } | { batal: string } | Ditunda> {
   if (job.kind === KIND_BERKAS_TERMIN) {
     const { jalankanPekerjaanTermin } = await import("@/lib/penagihan/berkas-termin");
     return jalankanPekerjaanTermin(job, { baseUrl, jedaMs: JEDA_ANTAR_BERKAS_MS });
@@ -624,6 +659,19 @@ async function kerjakanDaftar(
       await db.gDriveJob.updateMany({
         where: { id: job.id, status: "jalan" },
         data: { status: "batal", lastError: r.batal, claimedAt: null, finishedAt: new Date() },
+      });
+      continue;
+    }
+
+    // Belum waktunya (foto dokumentasi termin menunggu fotonya naik, DECISIONS
+    // 822): kembali menunggu sebentar, TANPA menambah percobaan – pekerjaan
+    // yang ditunggunya sendiri pasti selesai, gagal tuntas, atau batal.
+    // `lastError` dikosongkan: menunggu bukan masalah, dan layar termin
+    // menampilkan foto yang masih antre secara terpisah.
+    if (adalahTunda(r)) {
+      await db.gDriveJob.updateMany({
+        where: { id: job.id, status: "jalan" },
+        data: { status: "menunggu", lastError: null, claimedAt: null, nextAttemptAt: new Date(Date.now() + TUNDA_MS) },
       });
       continue;
     }
@@ -773,7 +821,7 @@ const khususSedangJalan = new Set<string>();
  */
 async function putaranKhusus(
   kunci: string,
-  where: { kind: string; packageId: string; periode?: { startsWith: string } },
+  where: Prisma.GDriveJobWhereInput,
   opts: { batasMs?: number; sibuk: string },
 ): Promise<HasilPutaran> {
   const konfig = await getGDriveConfigDisplay();
@@ -810,19 +858,39 @@ async function putaranKhusus(
 /**
  * Putaran khusus berkas SATU termin, dipanggil di latar sesudah tombol
  * "Siapkan berkas Termin n" ditekan (DECISIONS 721).
+ *
+ * Foto laporan harian paket ini di rentang tanggal termin yang diantre ikut
+ * dikerjakan di putaran yang sama, LEBIH DULU dari dokumentasi termin
+ * (antreannya urut `nextAttemptAt`), supaya dokumentasinya tidak menunggu
+ * cron (DECISIONS 822).
  */
 export async function jalankanAntreanTermin(opts: {
   packageId: string;
   terminKe: number;
   batasMs?: number;
 }): Promise<HasilPutaran> {
+  const termin: Prisma.GDriveJobWhereInput = {
+    kind: KIND_BERKAS_TERMIN,
+    packageId: opts.packageId,
+    periode: { startsWith: awalanPeriodeTermin(opts.terminKe) },
+  };
+  const kontrak = await db.contract.findFirst({ where: { packageId: opts.packageId }, select: { id: true } });
+  const { tanggalTermin } = await import("@/lib/penagihan/berkas-termin");
+  const t = kontrak ? await tanggalTermin(kontrak.id, opts.terminKe) : null;
   return putaranKhusus(
     `termin:${opts.packageId}:${opts.terminKe}`,
-    {
-      kind: KIND_BERKAS_TERMIN,
-      packageId: opts.packageId,
-      periode: { startsWith: awalanPeriodeTermin(opts.terminKe) },
-    },
+    t?.ok
+      ? {
+          OR: [
+            termin,
+            {
+              kind: KIND_FOTO_HARIAN,
+              packageId: opts.packageId,
+              periode: { gte: t.tanggal.awal, lte: t.tanggal.akhir },
+            },
+          ],
+        }
+      : termin,
     { batasMs: opts.batasMs, sibuk: "Berkas termin ini sedang dikerjakan." },
   );
 }

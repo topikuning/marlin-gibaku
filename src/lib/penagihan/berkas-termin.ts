@@ -17,7 +17,8 @@ import { KKP_FOLDERS, kunciNamaFolder, safeFileName } from "@/lib/gdrive/folders
 import { namaPintasan } from "@/lib/gdrive/dokumentasi-murni";
 import { jakartaDateKey } from "@/lib/format";
 import { jalurNodeById } from "@/lib/rab/jalur";
-import { rangkum, type HasilUnggah, type Terhalang, type TidakBerlaku } from "@/lib/gdrive/kirim";
+import { KIND_FOTO_HARIAN, antrekanFotoPaksa } from "@/lib/gdrive/antrean";
+import { rangkum, type Ditunda, type HasilUnggah, type Terhalang, type TidakBerlaku } from "@/lib/gdrive/kirim";
 import { namaFolderTermin, polaFolderTermin } from "@/lib/gdrive/struktur";
 import {
   bolehDibuang,
@@ -82,11 +83,52 @@ export type HasilAntreTermin =
   /**
    * `dariDrive` = berkas yang ditarik DARI Drive KKP: sudah di sana, tidak
    * diunggah balik. `dibuang` = versi MARLIN di Drive yang akan dibuang karena
-   * digantikan (DECISIONS 722).
+   * digantikan (DECISIONS 722). `foto` = laporan harian rentang termin yang
+   * fotonya diantre naik ke Drive dulu; `lokasiFoto` = lokasi yang dokumentasi
+   * pekerjaannya diisi MARLIN (DECISIONS 822).
    */
-  | { ok: true; jumlah: number; rentang: RentangMinggu; dariDrive: number; dibuang: number }
+  | {
+      ok: true;
+      jumlah: number;
+      rentang: RentangMinggu;
+      dariDrive: number;
+      dibuang: number;
+      foto: { laporan: number; foto: number };
+      lokasiFoto: number;
+    }
   /** `terminKe` = termin yang progres konsultannya perlu diisi (untuk tautan). */
   | { ok: false; error: string; terminKe?: number };
+
+/**
+ * Minggu & tanggal termin `terminKe` menurut minggu prestasi yang tersimpan –
+ * dipakai dokumentasi termin dan putaran termin (foto rentangnya lebih dulu,
+ * DECISIONS 822).
+ */
+export async function tanggalTermin(
+  contractId: string,
+  terminKe: number,
+): Promise<{ ok: true; rentang: RentangMinggu; tanggal: { awal: string; akhir: string } } | { ok: false; alasan: string }> {
+  const k = await db.contract.findUnique({ where: { id: contractId }, select: { startDate: true, weekMode: true } });
+  if (!k?.startDate) return { ok: false, alasan: "Kontrak belum punya tanggal SPMK, jadi minggu termin belum punya tanggal." };
+  const prestasi = (
+    await db.terminProgresKonsultan.findMany({ where: { contractId }, select: { terminKe: true, mingguKe: true } })
+  ).flatMap((x) => (x.mingguKe == null ? [] : [{ terminKe: x.terminKe, mingguKe: x.mingguKe }]));
+  const r = rentangMingguTermin(terminKe, prestasi);
+  if (!r.ok) return { ok: false, alasan: r.alasan };
+  return { ok: true, rentang: r.rentang, tanggal: tanggalRentang(k.startDate, k.weekMode, r.rentang) };
+}
+
+/** Tanggal pertama & terakhir minggu `rentang` (YYYY-MM-DD; kolom tanggal kerja = tengah malam UTC). */
+export function tanggalRentang(
+  mulai: Date,
+  mode: WeekPeriodMode,
+  rentang: RentangMinggu,
+): { awal: string; akhir: string } {
+  return {
+    awal: weekDateRange(mulai, rentang.awal, mode).start.toISOString().slice(0, 10),
+    akhir: weekDateRange(mulai, rentang.akhir, mode).end.toISOString().slice(0, 10),
+  };
+}
 
 /** Bulan laporan (ke-n sejak SPMK) yang beririsan dengan minggu `rentang`. */
 export function bulanBeririsan(mulai: Date, mode: WeekPeriodMode, rentang: RentangMinggu): number[] {
@@ -105,6 +147,12 @@ export async function antrekanBerkasTermin(
   packageId: string,
   terminKe: number,
   user: SessionUser,
+  /**
+   * `hanya: "dokumentasi"` = tombol "Isi foto dokumentasi saja" (DECISIONS
+   * 822): hanya pekerjaan dokumentasi termin ini yang diantre ulang; berkas
+   * lain di antrean termin tidak disentuh.
+   */
+  opts: { hanya?: "dokumentasi" } = {},
 ): Promise<HasilAntreTermin> {
   const d = await muatPenagihan(packageId, user, terminKe);
   if (!d) return { ok: false, error: "Paket atau kontraknya tidak ditemukan." };
@@ -143,27 +191,41 @@ export async function antrekanBerkasTermin(
       await db.document.findMany({ where: { id: { in: idDokumen }, source: "drive_kkp" }, select: { id: true } })
     ).map((x) => x.id),
   );
-  const rencana = semua;
+  const rencana = opts.hanya ? semua.filter((p) => p.jenis === opts.hanya) : semua;
+  // Awalan `periode` yang menjadi wilayah tekanan ini: seluruh termin, atau
+  // hanya pekerjaan dokumentasinya ("1|dokumentasi|").
+  const wilayah = opts.hanya ? `${awalanPeriodeTermin(terminKe)}${opts.hanya}|` : awalanPeriodeTermin(terminKe);
 
   // Versi MARLIN yang sudah naik tapi kini keluar rencana (diganti unggahan
   // sendiri, minggu prestasi dibetulkan, lokasi dinonaktifkan) dibuang dari
   // folder termin lewat antrean – Sampah Drive, bisa dipulihkan.
   const lama = await db.gDriveJob.findMany({
-    where: { kind: KIND_BERKAS_TERMIN, packageId, periode: { startsWith: awalanPeriodeTermin(terminKe) } },
+    where: { kind: KIND_BERKAS_TERMIN, packageId, periode: { startsWith: wilayah } },
     select: { refKey: true, periode: true, locationId: true, status: true },
   });
   const buang = pekerjaanBuang(lama, new Set(rencana.map((p) => refKeyPekerjaanTermin(packageId, p))));
 
+  // Foto pekerjaan rentang termin yang belum punya berkas di Drive diantre
+  // naik LEBIH DULU, apa pun status laporannya (DECISIONS 822). Tanpa ini
+  // dokumentasi termin hanya memasang foto yang kebetulan sudah naik lewat
+  // laporan final – sisanya "belum ada di Drive".
+  const tanggal = tanggalRentang(kontrak.startDate, kontrak.weekMode, r.rentang);
+  const lokasiFoto = [...new Set(rencana.flatMap((p) => (p.jenis === "dokumentasi" && p.locationId ? [p.locationId] : [])))];
+  const foto = await antrekanFotoPaksa({ packageId, locationIds: lokasiFoto, rentang: tanggal, hanyaBelumDiDrive: true });
+
   const sekarang = new Date();
-  // Pekerjaan buang selalu SESUDAH salinan dari tekanan yang sama (antrean
-  // urut `nextAttemptAt`): berkas yang tertimpa salinan sudah tercatat
-  // dipakai saat pembuangnya berjalan.
+  // Urutan di antrean (`nextAttemptAt`): foto laporan harian (diantre di
+  // atas) → berkas → dokumentasi (memasang pintasan ke foto yang baru naik) →
+  // buang. Pekerjaan buang selalu SESUDAH salinan dari tekanan yang sama:
+  // berkas yang tertimpa salinan sudah tercatat dipakai saat pembuangnya
+  // berjalan.
   const sesudahnya = new Date(sekarang.getTime() + 1);
+  const terakhir = new Date(sekarang.getTime() + 2);
   const kunci: string[] = [];
   for (const p of [...rencana, ...buang]) {
     const refKey = refKeyPekerjaanTermin(packageId, p);
     const periode = periodePekerjaanTermin(p);
-    const kapan = p.jenis === "buang" ? sesudahnya : sekarang;
+    const kapan = p.jenis === "buang" ? terakhir : p.jenis === "dokumentasi" ? sesudahnya : sekarang;
     kunci.push(refKey);
     await db.gDriveJob.upsert({
       where: { kind_refKey: { kind: KIND_BERKAS_TERMIN, refKey } },
@@ -191,14 +253,22 @@ export async function antrekanBerkasTermin(
     where: {
       kind: KIND_BERKAS_TERMIN,
       packageId,
-      periode: { startsWith: awalanPeriodeTermin(terminKe) },
+      periode: { startsWith: wilayah },
       refKey: { notIn: kunci },
       status: { not: "jalan" },
       // Pekerjaan buang lama tetap disimpan: jejak versi apa yang dibuang.
       NOT: { refKey: { startsWith: AWALAN_BUANG } },
     },
   });
-  return { ok: true, jumlah: rencana.length, rentang: r.rentang, dariDrive: dariDrive.size, dibuang: buang.length };
+  return {
+    ok: true,
+    jumlah: rencana.length,
+    rentang: r.rentang,
+    dariDrive: dariDrive.size,
+    dibuang: buang.length,
+    foto,
+    lokasiFoto: lokasiFoto.length,
+  };
 }
 
 /* ── Lima surat penyedia dari tombol Siapkan berkas (DECISIONS 724) ──────── */
@@ -323,7 +393,7 @@ async function susunBerkas(
   pkg: PaketTermin,
   lokasi: LokasiTermin,
   baseUrl: string | null,
-): Promise<BerkasTersusun | PintasanTersusun | DokumentasiTersusun | TidakBerlaku> {
+): Promise<BerkasTersusun | PintasanTersusun | DokumentasiTersusun | TidakBerlaku | Ditunda> {
   const namaLokasi = lokasi?.name ?? null;
   const pdf = (data: Buffer): BerkasTersusun => ({
     items: [
@@ -462,7 +532,7 @@ async function folderTermin(rootId: string, terminKe: number, ambang: number, pe
 export async function jalankanPekerjaanTermin(
   job: { refKey: string; periode: string; packageId: string; locationId: string | null },
   opts: { baseUrl: string | null; jedaMs: number },
-): Promise<HasilUnggah | Terhalang | TidakBerlaku> {
+): Promise<HasilUnggah | Terhalang | TidakBerlaku | Ditunda> {
   const p = uraiPeriodeTermin(job.periode, job.locationId);
   if (!p) return { batal: `Pekerjaan berkas termin tidak dikenali (${job.periode}).` };
   if (p.jenis === "buang") return buangVersiMarlin(job.packageId, p);
@@ -491,7 +561,7 @@ export async function jalankanPekerjaanTermin(
     lokasi,
     opts.baseUrl,
   );
-  if ("batal" in berkas) return berkas;
+  if ("batal" in berkas || "tunda" in berkas) return berkas;
   // Pintasan ke berkas yang sudah tidak ada menunjuk ke kekosongan.
   if ("pintasan" in berkas && !(await metaBerkas(berkas.pintasan.targetId).catch(() => null))) {
     return {
@@ -566,30 +636,53 @@ export async function jalankanPekerjaanTermin(
  * ini harus kamu selesaikan"*.
  *
  * Dulu isinya SATU PDF dokumentasi 0–50–100 per desa, tidak tersambung dengan
- * foto di "6. DOKUMENTASI". Kini: foto pekerjaan dari laporan harian FINAL
- * lokasi ini di rentang minggu termin (sesudah prestasi termin sebelumnya s.d.
+ * foto di "6. DOKUMENTASI". Kini: foto pekerjaan dari laporan harian lokasi
+ * ini di rentang minggu termin (sesudah prestasi termin sebelumnya s.d.
  * minggu prestasi termin ini – sama dengan laporan harian berkas termin),
  * masing-masing sebagai PINTASAN ke berkas fotonya yang sudah ada di Drive –
  * berkas yang sama yang ditunjuk "6. DOKUMENTASI". Dipilah per item pekerjaan
  * menurut RAB aktif. Foto material & peralatan bukan dokumentasi pekerjaan.
+ *
+ * APA PUN STATUS LAPORANNYA (DECISIONS 822, permintaan user 2026-12-16:
+ * *"aku tidak peduli dokumen lain sudah siap atau belum, sekali klik terisi
+ * dokumentasi terminnya juga"*). Dulu hanya laporan FINAL, dan foto yang
+ * belum naik ke Drive dilewati. Kini foto yang belum naik diantre naik
+ * lebih dulu (`antrekanBerkasTermin`), dan pekerjaan ini DITUNDA selama foto
+ * lokasi ini di rentangnya masih di antrean. Laporan harian PDF di berkas
+ * termin tetap hanya yang final – itu dokumen resmi, foto bukan.
  */
 async function rencanaDokumentasi(
   p: PekerjaanTermin,
   contractId: string,
   namaLokasi: string | null,
-): Promise<DokumentasiTersusun | TidakBerlaku> {
-  const k = await db.contract.findUnique({ where: { id: contractId }, select: { startDate: true, weekMode: true } });
-  if (!k?.startDate) return { batal: "Kontrak belum punya tanggal SPMK, jadi minggu termin belum punya tanggal." };
-  const prestasi = (
-    await db.terminProgresKonsultan.findMany({ where: { contractId }, select: { terminKe: true, mingguKe: true } })
-  ).flatMap((x) => (x.mingguKe == null ? [] : [{ terminKe: x.terminKe, mingguKe: x.mingguKe }]));
-  const r = rentangMingguTermin(p.terminKe, prestasi);
+): Promise<DokumentasiTersusun | TidakBerlaku | Ditunda> {
+  const r = await tanggalTermin(contractId, p.terminKe);
   if (!r.ok) return { batal: r.alasan };
-  const awal = weekDateRange(k.startDate, r.rentang.awal, k.weekMode).start;
-  const akhir = weekDateRange(k.startDate, r.rentang.akhir, k.weekMode).end;
+  const tanggal = r.tanggal;
+
+  // Foto lokasi ini di rentang termin yang masih diantre naik: tunggu dulu,
+  // supaya dokumentasinya tidak terpasang setengah lalu tercatat selesai.
+  // Hanya yang belum pernah GAGAL (`attempts` 0 – ditahan laju Google tidak
+  // menambah percobaan): satu foto yang rusak tidak boleh menahan dokumentasi
+  // seluruh lokasi berjam-jam. Fotonya disebut "belum ada di Drive".
+  const antreFoto = await db.gDriveJob.count({
+    where: {
+      kind: KIND_FOTO_HARIAN,
+      locationId: p.locationId!,
+      status: { in: ["menunggu", "jalan"] },
+      attempts: 0,
+      periode: { gte: tanggal.awal, lte: tanggal.akhir },
+    },
+  });
+  if (antreFoto > 0) {
+    return { tunda: `Menunggu foto ${antreFoto} laporan harian selesai naik ke Drive.` };
+  }
 
   const laporan = await db.dailyReport.findMany({
-    where: { locationId: p.locationId!, status: "final", reportDate: { gte: awal, lte: akhir } },
+    where: {
+      locationId: p.locationId!,
+      reportDate: { gte: new Date(`${tanggal.awal}T00:00:00Z`), lte: new Date(`${tanggal.akhir}T00:00:00Z`) },
+    },
     orderBy: { reportDate: "asc" },
     select: {
       reportDate: true,
@@ -608,7 +701,7 @@ async function rencanaDokumentasi(
   );
   if (foto.length === 0) {
     return {
-      batal: `Belum ada foto pekerjaan dari laporan harian final minggu ke-${r.rentang.awal} s.d. ke-${r.rentang.akhir} untuk lokasi ini.`,
+      batal: `Belum ada foto pekerjaan di laporan harian minggu ke-${r.rentang.awal} s.d. ke-${r.rentang.akhir} untuk lokasi ini.`,
     };
   }
 
@@ -863,6 +956,11 @@ export type RingkasBerkasTermin = {
   batal: number;
   /** Berkas versi MARLIN yang sudah dipindah ke Sampah Drive karena digantikan. */
   berkasDibuang: number;
+  /**
+   * Laporan harian paket ini yang fotonya masih antre naik ke Drive
+   * (DECISIONS 822) – dokumentasi termin menunggu mereka.
+   */
+  fotoMenunggu: number;
   /** Yang perlu dilihat orang: gagal berulang / menyerah / tidak bisa disusun. */
   masalah: { label: string; lokasi: string | null; pesan: string; menyerah: boolean }[];
   terakhir: Date | null;
@@ -916,6 +1014,9 @@ export async function ringkasBerkasTermin(packageId: string, terminKe: number): 
     gagal: baris.filter((b) => b.status === "menyerah").length,
     batal: baris.filter((b) => b.status === "batal").length,
     berkasDibuang,
+    fotoMenunggu: await db.gDriveJob.count({
+      where: { kind: KIND_FOTO_HARIAN, packageId, status: { in: ["menunggu", "jalan"] } },
+    }),
     masalah,
     terakhir: selesai.length ? new Date(Math.max(...selesai)) : null,
     folderDrive: pkg?.driveFolderId ? `https://drive.google.com/drive/folders/${pkg.driveFolderId}` : null,
