@@ -21,7 +21,6 @@ import {
 } from "@/lib/surat-penyedia/aturan";
 import { muatTerminSurat } from "@/lib/surat-penyedia/data";
 import { realisasiMingguanPaket } from "@/lib/laporan/kurva-paket";
-import { mingguTercapai } from "@/lib/progress-calc";
 import { kurvaRealisasiKawal } from "@/lib/kawal/queries";
 import { progresKawalPada } from "@/lib/kawal/progres-pada";
 import {
@@ -107,15 +106,16 @@ export default async function TerminPage({
   const lampiran: Record<string, string[]> = {};
   for (const j of JENIS_SURAT_TERSEDIA) for (const t of d.termin) lampiran[`${j}:${t.terminKe}`] = lampiranBawaan(j, t.terminKe);
 
-  // Realisasi kurva-S MARLIN per minggu: pilihan "minggu ke-" progres konsultan,
-  // dengan minggu pertama yang mencapai ambang termin ditandai (DECISIONS 722).
+  // Realisasi kurva-S MARLIN per minggu: pilihan "minggu ke-" progres konsultan.
+  // Usulan minggunya mengikuti persen yang diketik, atau ambang termin bila
+  // kosong – dihitung di formulir (DECISIONS 722 → 820).
   const mingguMarlin = await realisasiMingguanPaket(id);
   const pilihanMinggu: PilihanMingguKlien[] = mingguMarlin.map((m) => ({
     mingguKe: m.mingguKe,
     rentang: `${formatTanggal(m.awal, "d MMM")} – ${formatTanggal(m.akhir, "d MMM yyyy")}`,
+    pct: m.pct,
     pctTeks: m.pct === null ? "belum ada laporan" : formatPct(m.pct),
   }));
-  const pctMingguan = mingguMarlin.map((m) => m.pct);
 
   // Pembanding Kawal (DECISIONS 724): angka pengawas Kawal pada tanggal laporan
   // konsultan, untuk lokasi yang berpasangan. Ditampilkan saja – tidak mengisi
@@ -149,7 +149,6 @@ export default async function TerminPage({
   const progres: ProgresTerminKlien[] = d.progres.map((p) => ({
     terminKe: p.terminKe,
     ambangPct: p.ambangPct,
-    mingguTercapai: mingguTercapai(pctMingguan, p.ambangPct),
     ambangTeks: persenSurat(p.ambangPct),
     progresPct: p.tersimpan?.progresPct ?? null,
     mingguKe: p.tersimpan?.mingguKe ?? null,

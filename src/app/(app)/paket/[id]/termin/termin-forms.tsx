@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { FileText, Save } from "lucide-react";
 import { useAksi } from "@/lib/aksi-klien";
@@ -24,6 +24,7 @@ import {
   simpanProgresKonsultanAction,
   type SuratPenyediaState,
 } from "@/lib/surat-penyedia/actions";
+import { bacaPersenKetik, usulanMingguPrestasi } from "@/lib/surat-penyedia/minggu-prestasi";
 
 /** Surat berkop penyedia – formulir halaman Termin & Surat (DECISIONS 716/717). */
 
@@ -172,14 +173,12 @@ export function DataSuratForm({
 
 /* ── Progres dari laporan konsultan ─────────────────────────────────────── */
 
-/** Satu minggu kontrak yang sudah berjalan, dengan realisasi kurva-S MARLIN-nya. */
-export type PilihanMingguKlien = { mingguKe: number; rentang: string; pctTeks: string };
+/** Satu minggu kontrak yang sudah berjalan, dengan realisasi kurva-S MARLIN-nya (kumulatif akhir minggu). */
+export type PilihanMingguKlien = { mingguKe: number; rentang: string; pct: number | null; pctTeks: string };
 
 export type ProgresTerminKlien = {
   terminKe: number;
   ambangPct: number;
-  /** Minggu pertama kurva-S MARLIN mencapai ambang termin ini; null = belum. */
-  mingguTercapai: number | null;
   /** "26,6%" dst. sudah dirakit server. */
   ambangTeks: string;
   progresPct: number | null;
@@ -200,24 +199,104 @@ export type ProgresTerminKlien = {
 };
 
 /**
- * Pilihan minggu prestasi (DECISIONS 722): tiap minggu menyebut tanggalnya dan
- * realisasi kurva-S MARLIN; minggu pertama yang mencapai ambang ditandai dan
- * dipilih lebih dulu bila belum pernah diisi. Yang disimpan tetap pilihan orang.
+ * Progres keseluruhan + minggu prestasi (DECISIONS 722 → 820). Minggu prestasi
+ * menjadi batas berkas termin di Drive: laporan, dokumentasi per item, dan
+ * Kurva S sampai AKHIR minggu itu. Usulan minggunya mengikuti persen yang
+ * diketik – minggu pertama kurva-S MARLIN mencapainya (27% tercapai di tengah
+ * minggu ke-10 → minggu ke-10, seluruh minggunya). Setelah orang memilih
+ * minggu sendiri, persen yang diubah tidak lagi menggeser pilihannya. Yang
+ * disimpan tetap pilihan orang.
  */
-function PilihMingguPrestasi({ t, pilihan }: { t: ProgresTerminKlien; pilihan: PilihanMingguKlien[] }) {
-  const [minggu, setMinggu] = useState(String(t.mingguKe ?? t.mingguTercapai ?? ""));
+function IsianProgresMinggu({
+  t,
+  pilihan,
+  pemilihTermin,
+}: {
+  t: ProgresTerminKlien;
+  pilihan: PilihanMingguKlien[];
+  pemilihTermin: ReactNode;
+}) {
+  const pctMingguan = pilihan.map((m) => m.pct);
+  const awalPersen = t.progresPct === null ? "" : String(t.progresPct).replace(".", ",");
+  const [persen, setPersen] = useState(awalPersen);
+  const [minggu, setMinggu] = useState(() => {
+    if (t.mingguKe) return String(t.mingguKe);
+    const u = usulanMingguPrestasi(pctMingguan, awalPersen, t.ambangPct).minggu;
+    return u ? String(u) : "";
+  });
+  const [manual, setManual] = useState(false);
+
+  const usulan = usulanMingguPrestasi(pctMingguan, persen, t.ambangPct);
+  const ketik = bacaPersenKetik(persen);
+  const ketikTeks = ketik === null ? "" : `${persen.trim()}%`;
+  const ambang = usulanMingguPrestasi(pctMingguan, "", t.ambangPct).minggu;
+  const terakhir = pilihan[pilihan.length - 1];
+
+  const ubahPersen = (v: string) => {
+    setPersen(v);
+    if (manual) return;
+    const u = usulanMingguPrestasi(pctMingguan, v, t.ambangPct).minggu;
+    setMinggu(u ? String(u) : "");
+  };
+
+  const tanda = (mingguKe: number): string => {
+    const t1 = usulan.dariKetik && mingguKe === usulan.minggu ? ` · ${ketikTeks} tercapai` : "";
+    const t2 = mingguKe === ambang && !(usulan.dariKetik && usulan.target === t.ambangPct) ? ` · ambang ${t.ambangTeks} tercapai` : "";
+    return `${t1}${t2}`;
+  };
+
+  let keterangan: string;
+  if (usulan.dariKetik && usulan.minggu) {
+    keterangan =
+      manual && minggu !== String(usulan.minggu)
+        ? `Menurut kurva-S MARLIN, ${ketikTeks} tercapai di minggu ke-${usulan.minggu}. Anda memilih minggu ke-${minggu || "–"}.`
+        : `Menurut kurva-S MARLIN, ${ketikTeks} tercapai di minggu ke-${usulan.minggu}, jadi minggu itu yang dipilih. Pilih minggu lain bila laporan konsultan berbeda.`;
+  } else if (usulan.dariKetik) {
+    keterangan = `Kurva-S MARLIN belum mencapai ${ketikTeks} (terakhir ${terakhir?.pctTeks ?? "–"} di minggu ke-${terakhir?.mingguKe ?? "–"}). Pilih minggunya sendiri.`;
+  } else if (ambang) {
+    keterangan = `Menurut kurva-S MARLIN, ambang ${t.ambangTeks} tercapai di minggu ke-${ambang}. Ketik progresnya, minggu prestasi ikut menyesuaikan.`;
+  } else {
+    keterangan = `Kurva-S MARLIN belum mencapai ${t.ambangTeks} (terakhir ${terakhir?.pctTeks ?? "–"} di minggu ke-${terakhir?.mingguKe ?? "–"}).`;
+  }
+
   return (
-    <Combobox
-      id="mingguKe"
-      name="mingguKe"
-      value={minggu}
-      onChange={setMinggu}
-      placeholder="Pilih minggu"
-      options={pilihan.map((m) => ({
-        value: String(m.mingguKe),
-        label: `Minggu ke-${m.mingguKe} · ${m.rentang} · MARLIN ${m.pctTeks}${m.mingguKe === t.mingguTercapai ? ` · tercapai ${t.ambangTeks}` : ""}`,
-      }))}
-    />
+    <>
+      <div className="grid gap-3 sm:grid-cols-3 [&>*]:min-w-0">
+        {pemilihTermin}
+        <div>
+          <Label htmlFor="progresPct">Progres keseluruhan (%)</Label>
+          <Input
+            id="progresPct"
+            name="progresPct"
+            inputMode="decimal"
+            value={persen}
+            onChange={(e) => ubahPersen(e.target.value)}
+            placeholder="mis. 26,6"
+          />
+        </div>
+        <div>
+          <Label htmlFor="mingguKe">Minggu prestasi tercapai</Label>
+          <Combobox
+            id="mingguKe"
+            name="mingguKe"
+            value={minggu}
+            onChange={(v) => {
+              setManual(true);
+              setMinggu(v);
+            }}
+            placeholder="Pilih minggu"
+            options={pilihan.map((m) => ({
+              value: String(m.mingguKe),
+              label: `Minggu ke-${m.mingguKe} · ${m.rentang} · MARLIN ${m.pctTeks}${tanda(m.mingguKe)}`,
+            }))}
+          />
+        </div>
+      </div>
+      <p className="text-[12px] text-ink-muted">
+        {keterangan} Berkas termin di Drive (laporan, dokumentasi per item, Kurva S) diisi sampai akhir minggu prestasi,
+        dari laporan harian yang sudah final.
+      </p>
+    </>
   );
 }
 
@@ -246,46 +325,41 @@ export function ProgresKonsultanForm({
   const t = termin.find((x) => String(x.terminKe) === dipilih);
   if (!t) return null;
   const diBawahAmbang = t.progresPct !== null && t.progresPct < t.ambangPct;
+  const pemilihTermin = (
+    <div>
+      <Label htmlFor="terminProgres">Termin</Label>
+      <Combobox
+        id="terminProgres"
+        name="terminKe"
+        value={dipilih}
+        onChange={setDipilih}
+        options={termin.map((x) => ({
+          value: String(x.terminKe),
+          label: `Termin ${x.terminKe} (${x.ambangTeks})${x.progresPct === null ? " – belum diisi" : ""}`,
+        }))}
+        searchThreshold={99}
+      />
+    </div>
+  );
   return (
     <form action={action} className="space-y-3">
       <Hasil state={state} />
       <input type="hidden" name="contractId" value={contractId} />
-      <div className="grid gap-3 sm:grid-cols-3 [&>*]:min-w-0">
-        <div>
-          <Label htmlFor="terminProgres">Termin</Label>
-          <Combobox
-            id="terminProgres"
-            name="terminKe"
-            value={dipilih}
-            onChange={setDipilih}
-            options={termin.map((x) => ({
-              value: String(x.terminKe),
-              label: `Termin ${x.terminKe} (${x.ambangTeks})${x.progresPct === null ? " – belum diisi" : ""}`,
-            }))}
-            searchThreshold={99}
-          />
-        </div>
-        <div key={`p${t.terminKe}`}>
-          <Label htmlFor="progresPct">Progres keseluruhan (%)</Label>
-          <Input id="progresPct" name="progresPct" inputMode="decimal" defaultValue={t.progresPct ?? ""} placeholder="mis. 26,6" />
-        </div>
-        <div key={`m${t.terminKe}`}>
-          <Label htmlFor="mingguKe">Minggu prestasi tercapai</Label>
-          {pilihanMinggu.length > 0 ? (
-            <PilihMingguPrestasi t={t} pilihan={pilihanMinggu} />
-          ) : (
-            <Input id="mingguKe" name="mingguKe" inputMode="numeric" defaultValue={t.mingguKe ?? ""} placeholder="mis. 7" />
-          )}
-        </div>
-      </div>
       {pilihanMinggu.length > 0 ? (
-        <p className="text-[12px] text-ink-muted">
-          {t.mingguTercapai
-            ? `Menurut kurva-S MARLIN, ambang ${t.ambangTeks} tercapai di minggu ke-${t.mingguTercapai}. Pilih minggu lain bila laporan konsultan berbeda.`
-            : `Kurva-S MARLIN belum mencapai ${t.ambangTeks} (terakhir ${pilihanMinggu[pilihanMinggu.length - 1].pctTeks} di minggu ke-${pilihanMinggu.length}).`}{" "}
-          Minggu ini juga menjadi batas laporan dan Kurva S di berkas termin.
-        </p>
-      ) : null}
+        <IsianProgresMinggu key={`pm${t.terminKe}`} t={t} pilihan={pilihanMinggu} pemilihTermin={pemilihTermin} />
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-3 [&>*]:min-w-0">
+          {pemilihTermin}
+          <div key={`p${t.terminKe}`}>
+            <Label htmlFor="progresPct">Progres keseluruhan (%)</Label>
+            <Input id="progresPct" name="progresPct" inputMode="decimal" defaultValue={t.progresPct ?? ""} placeholder="mis. 26,6" />
+          </div>
+          <div key={`m${t.terminKe}`}>
+            <Label htmlFor="mingguKe">Minggu prestasi tercapai</Label>
+            <Input id="mingguKe" name="mingguKe" inputMode="numeric" defaultValue={t.mingguKe ?? ""} placeholder="mis. 7" />
+          </div>
+        </div>
+      )}
       {diBawahAmbang ? (
         <Banner
           tone="warning"

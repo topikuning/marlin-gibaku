@@ -6,7 +6,9 @@ import {
   periodReportPath,
   safeFileName,
 } from "./folders";
-import { photoItems, summarize, uploadBatch, type UploadTarget } from "./upload";
+import { buangKeSampah, GDriveError } from "./client";
+import { rencanaFotoHarian } from "./foto-paksa-murni";
+import { bolehDibuang, photoItems, summarize, uploadBatch, type UploadTarget } from "./upload";
 import type { UploadOutcome } from "./parse";
 import type { PeriodKind } from "@/lib/periodic-report";
 
@@ -213,6 +215,90 @@ export async function unggahLaporanHarian(input: {
     if (dok.galat) console.error(`[gdrive] dokumentasi per bangunan ${slug} ${dateKey}:`, dok.galat.pesan);
   }
   return rangkum("Laporan harian", outcomes, skipped);
+}
+
+/**
+ * FOTO SAJA, APA PUN STATUS LAPORANNYA (DECISIONS 821) – permintaan user
+ * 2026-12-15: draft, dikirim, perlu koreksi, disetujui, atau final, foto
+ * dokumentasinya naik ke "3. LAPORAN HARIAN/…/Foto" dan shortcut-nya ke
+ * "6. DOKUMENTASI/<Lokasi>/<Bangunan>".
+ *
+ * PDF laporan TIDAK ikut: laporan yang belum disetujui belum boleh bertanda
+ * tangan (DECISIONS 760), dan PDF tetap urusan unggahan laporan final.
+ *
+ * Jalurnya tetap `photoItems` + `uploadBatch` + `sinkronDokumentasiLaporan`,
+ * dengan nama berkas, folder, dan jejak (`laporan_harian`, refKey harian) yang
+ * sama dengan unggahan laporan final. Jadi saat laporan itu final dan naik
+ * lengkap, foto yang sama menimpa berkasnya sendiri, bukan menambah kembaran.
+ *
+ * Yang sudah tepat di Drive dilewati (`rencanaFotoHarian`), dan berkas yang
+ * usang karena nomor fotonya bergeser dibuang ke Sampah – hanya bila masih
+ * milik MARLIN dan tidak diubah orang (DECISIONS 723).
+ */
+export async function unggahFotoHarian(input: {
+  locationId: string;
+  dateKey: string;
+  byId: string | null;
+  jedaMs?: number;
+}): Promise<HasilUnggah | Terhalang | TidakBerlaku> {
+  const loc = await db.location.findUnique({ where: { id: input.locationId }, select: { slug: true } });
+  if (!loc) return { batal: "Lokasi sudah tidak ada." };
+  const refKey = refKeyHarian(loc.slug, input.dateKey);
+  const c = await konteksUnggah({ locationId: input.locationId }, "laporan_harian", refKey, input.byId);
+  if (adalahTerhalang(c)) return c;
+
+  const report = await db.dailyReport.findUnique({
+    where: {
+      locationId_reportDate: {
+        locationId: input.locationId,
+        reportDate: new Date(`${input.dateKey}T00:00:00.000Z`),
+      },
+    },
+    select: { id: true, photos: { select: { id: true, r2Key: true }, orderBy: { createdAt: "asc" } } },
+  });
+  if (!report) return { batal: "Laporan harian sudah tidak ada." };
+
+  const jejak = await db.gDriveUpload.findMany({
+    where: { kind: "laporan_harian", refKey, status: "sukses", fileId: { not: null } },
+    select: { fileName: true, fileId: true, photoId: true, createdAt: true },
+  });
+  const naming = { dateKey: input.dateKey, locationName: c.locationName };
+  const rencana = rencanaFotoHarian(
+    report.photos,
+    jejak.map((j) => ({ ...j, fileId: j.fileId! })),
+    naming,
+  );
+
+  const outcomes: UploadOutcome[] = [];
+  let skipped = 0;
+  if (rencana.unggah.size > 0) {
+    const got = await photoItems(report.photos, naming, rencana.unggah);
+    skipped = got.skipped;
+    outcomes.push(
+      await uploadBatch(c.target, dailyPhotoPath(naming), got.items, { jedaMs: input.jedaMs }),
+    );
+  }
+  const hasil = rangkum("Foto dokumentasi", outcomes, skipped);
+  // Unggahan gagal: berkas lama jangan dibuang dulu – bisa jadi itu satu-satunya salinan di Drive.
+  if (hasil.galat) return hasil;
+
+  for (const fileId of rencana.usang) {
+    try {
+      if (await bolehDibuang(fileId)) await buangKeSampah(fileId, "foto usang");
+    } catch (e) {
+      hasil.galat = {
+        pesan: e instanceof Error ? e.message : "Foto usang gagal dibuang.",
+        status: e instanceof GDriveError ? e.status : null,
+        retryAfter: e instanceof GDriveError ? e.retryAfter : null,
+      };
+      return hasil;
+    }
+  }
+
+  const { sinkronDokumentasiLaporan } = await import("./dokumentasi");
+  const dok = await sinkronDokumentasiLaporan(report.id, { jedaMs: input.jedaMs, paksa: true });
+  if (dok.galat) hasil.galat = { pesan: dok.galat.pesan, status: dok.galat.laju ? 429 : null, retryAfter: null };
+  return hasil;
 }
 
 /**

@@ -29,6 +29,11 @@ import { jenisGalat } from "./laju";
  * Hanya laporan FINAL: itu yang foto-fotonya naik ke Drive. Laporan yang
  * dibuka kembali kehilangan shortcut-nya, dan mendapatkannya lagi saat final
  * dan diunggah ulang.
+ *
+ * Kecuali dipaksa (`paksa`, DECISIONS 821): tombol "Unggah semua foto
+ * dokumentasi" menaikkan foto laporan apa pun statusnya, dan shortcut-nya ikut
+ * disusun. Pengisi berkala tetap hanya menyentuh laporan final, jadi shortcut
+ * hasil paksaan tidak dibuangnya.
  */
 
 export type HasilDokumentasi = {
@@ -59,7 +64,11 @@ const tidur = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function sinkronDokumentasiLaporan(
   reportId: string,
-  opts: { jedaMs?: number } = {},
+  opts: {
+    jedaMs?: number;
+    /** Abaikan status laporan – foto yang sudah di Drive tetap dibuatkan shortcut (DECISIONS 821). */
+    paksa?: boolean;
+  } = {},
 ): Promise<HasilDokumentasi> {
   const hasil = kosong();
   const r = await db.dailyReport.findUnique({
@@ -93,7 +102,7 @@ export async function sinkronDokumentasiLaporan(
   });
 
   const ingin: InginPintasan[] = [];
-  if (r.status === "final") {
+  if (r.status === "final" || opts.paksa) {
     const rows = await db.gDriveUpload.findMany({
       where: {
         kind: "laporan_harian",

@@ -14,7 +14,12 @@ import { normalizeName } from "@/lib/gdrive/classify";
  *    lokasi di seluruh MARLIN → otomatis.
  * 3. Ada petunjuk tapi tidak tunggal (nama kembar, kabupaten beda, dua baris
  *    Kawal berebut satu lokasi) → ANTREAN konfirmasi orang.
- * 4. Tanpa petunjuk sama sekali → dibuang, hanya dihitung (milik entitas lain).
+ * 4. Tanpa petunjuk sama sekali → tidak masuk snapshot (milik entitas lain).
+ *    Identitasnya saja (nama, wilayah, titik) disimpan di daftar baris
+ *    terbaru, supaya lokasi MARLIN yang namanya ditulis jauh berbeda tetap
+ *    bisa dipasangkan orang dari sisi MARLIN (DECISIONS 818).
+ *
+ * Nama dibandingkan TANPA spasi ("Kedung Segog" = "Kedungsegog", 818).
  *
  * Nama kembar di Kawal (Bajo, Ketapang, Kuala, Pasir Putih) karenanya tidak
  * pernah dipetakan otomatis tanpa kontrak atau kabupaten yang cocok. Pasangan
@@ -73,6 +78,51 @@ export function kunciWilayah(s: string | null | undefined): string {
     .join(" ");
 }
 
+/**
+ * Kunci tanpa spasi. "Kedung Segog" dan "Kedungsegog" adalah desa yang sama
+ * yang ditulis dua orang berbeda – beda spasi tidak boleh membuat baris Kawal
+ * terbuang (DECISIONS 818).
+ */
+export function rapat(kunci: string): string {
+  return kunci.replace(/ /g, "");
+}
+
+/** Jarak edit (Levenshtein), berhenti lebih awal begitu melewati `batas`. */
+export function jarakEdit(a: string, b: string, batas: number): number {
+  if (Math.abs(a.length - b.length) > batas) return batas + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let terkecil = i;
+    for (let j = 1; j <= b.length; j++) {
+      const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur.push(v);
+      if (v < terkecil) terkecil = v;
+    }
+    if (terkecil > batas) return batas + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * Dua kunci wilayah MIRIP: sama tanpa spasi, salah satu memuat yang lain
+ * (yang pendek ≥ 4 huruf), atau beda ketik kecil – 1 huruf untuk nama sampai
+ * 7 huruf, 2 untuk yang lebih panjang. Hanya untuk USULAN yang diputuskan
+ * orang; tidak pernah memasangkan sendiri.
+ */
+export function namaMirip(a: string, b: string): boolean {
+  const x = rapat(a);
+  const y = rapat(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [pendek, panjang] = x.length <= y.length ? [x, y] : [y, x];
+  if (pendek.length < 4) return false;
+  if (panjang.includes(pendek)) return true;
+  const batas = panjang.length >= 8 ? 2 : 1;
+  return jarakEdit(x, y, batas) <= batas;
+}
+
 /** Nomor kontrak: huruf besar, tanpa spasi. */
 export function kunciKontrak(s: string | null | undefined): string {
   return (s ?? "").toUpperCase().replace(/\s+/g, "");
@@ -96,14 +146,14 @@ function nilaiKandidat(k: Kandidat): number {
 
 function kandidatUntuk(b: BarisCocok, lokasi: LokasiCocok[]): Kandidat[] {
   const kontrak = kunciKontrak(b.noKontrak);
-  const desa = kunciWilayah(b.desa);
-  const nama = kunciWilayah(b.namaKnmp);
+  const desa = rapat(kunciWilayah(b.desa));
+  const nama = rapat(kunciWilayah(b.namaKnmp));
   const kab = kunciWilayah(b.kabupaten);
   const hasil: Kandidat[] = [];
   for (const l of lokasi) {
     const kontrakSama = !!kontrak && kunciKontrak(l.contractNumber) === kontrak;
-    const kunciDesaL = kunciWilayah(l.village);
-    const kunciNamaL = kunciWilayah(l.name);
+    const kunciDesaL = rapat(kunciWilayah(l.village));
+    const kunciNamaL = rapat(kunciWilayah(l.name));
     const desaSama = !!desa && (kunciDesaL === desa || kunciNamaL === desa);
     const namaSama = !!nama && (kunciNamaL === nama || kunciDesaL === nama);
     if (!kontrakSama && !desaSama && !namaSama) continue;
@@ -204,6 +254,60 @@ export function cocokkanLokasi(baris: BarisCocok[], lokasi: LokasiCocok[], peta:
     sisa = sisa.filter((b) => !sudah.has(b.kawalId));
   }
   return baris.map((b) => keputusan.get(b.kawalId)!);
+}
+
+/* ── Arah sebaliknya: baris Kawal untuk lokasi MARLIN tanpa pasangan (818) ── */
+
+export type UsulanBaris = {
+  kawalId: number;
+  /** Desa atau nama sama persis (tanpa memandang spasi). */
+  namaSama: boolean;
+  /** Mirip saja (memuat / beda ketik kecil) – dihitung hanya di kabupaten yang sama atau titik yang dekat. */
+  mirip: boolean;
+  kabupatenSama: boolean;
+  jarakKm: number | null;
+};
+
+/** Titik Kawal sejauh ini dari titik lokasi MARLIN masih dianggap petunjuk. */
+export const DEKAT_KM = 10;
+
+function nilaiUsulan(u: UsulanBaris): number {
+  const j = u.jarakKm;
+  return (
+    (u.namaSama ? 8 : 0) +
+    (u.mirip ? 5 : 0) +
+    (u.kabupatenSama ? 3 : 0) +
+    (j != null && j <= 2 ? 4 : j != null && j <= DEKAT_KM ? 2 : 0)
+  );
+}
+
+/**
+ * Usulan baris Kawal untuk SATU lokasi MARLIN yang belum berpasangan, terbaik
+ * di atas. Petunjuknya: nama/desa sama (di kabupaten mana pun – penulisan
+ * kabupaten pun bisa beda), nama mirip di kabupaten yang sama atau titik yang
+ * dekat, atau titik yang dekat saja. Tanpa satu pun petunjuk → bukan usulan;
+ * baris itu tetap bisa dipilih manual dari daftar lengkap.
+ */
+export function usulanKawalUntukLokasi(l: LokasiCocok, baris: BarisCocok[], batas = 5): UsulanBaris[] {
+  const kunciL = [kunciWilayah(l.village), kunciWilayah(l.name)].filter(Boolean);
+  const kabL = kunciWilayah(l.regency);
+  const hasil: UsulanBaris[] = [];
+  for (const b of baris) {
+    const kunciB = [kunciWilayah(b.desa), kunciWilayah(b.namaKnmp)].filter(Boolean);
+    const kabupatenSama = !!kabL && kunciWilayah(b.kabupaten) === kabL;
+    const jarak = jarakKm({ lat: b.latitude, lng: b.longitude }, { lat: l.gpsLat, lng: l.gpsLng });
+    const dekat = jarak != null && jarak <= DEKAT_KM;
+    const namaSama = kunciB.some((x) => kunciL.some((y) => rapat(x) === rapat(y)));
+    const mirip = !namaSama && (kabupatenSama || dekat) && kunciB.some((x) => kunciL.some((y) => namaMirip(x, y)));
+    if (!namaSama && !mirip && !dekat) continue;
+    hasil.push({ kawalId: b.kawalId, namaSama, mirip, kabupatenSama, jarakKm: jarak });
+  }
+  return hasil
+    .sort(
+      (x, y) =>
+        nilaiUsulan(y) - nilaiUsulan(x) || (x.jarakKm ?? 1e9) - (y.jarakKm ?? 1e9) || x.kawalId - y.kawalId,
+    )
+    .slice(0, batas);
 }
 
 export const LABEL_BASIS: Record<BasisOtomatis, string> = {

@@ -11,6 +11,7 @@ import {
   adalahTerhalang,
   refKeyHarian,
   refKeyPeriodik,
+  unggahFotoHarian,
   unggahLaporanHarian,
   unggahLaporanPeriodik,
   type HasilUnggah,
@@ -394,6 +395,66 @@ export async function antrekanPdfHarian(reportId: string): Promise<boolean> {
 }
 
 /**
+ * Foto dokumentasi laporan harian APA PUN STATUSNYA (DECISIONS 821). Barisnya
+ * terpisah dari `laporan_harian` (kunci `(kind, refKey)`): status unggahan
+ * laporan final tidak tertimpa, dan pindai otomatis tetap mengantre laporan
+ * yang sudah final walau fotonya sudah naik lewat paksaan.
+ */
+export const KIND_FOTO_HARIAN = "foto_harian";
+
+/**
+ * Antre SEMUA laporan harian ber-foto di lokasi yang diberikan, apa pun
+ * statusnya (tombol "Unggah semua foto dokumentasi"). Baris yang sudah ada
+ * dihidupkan lagi – termasuk yang menyerah atau batal: orangnya menekan
+ * tombol, jadi ia memang meminta dicoba lagi. Mengantre tidak mengunggah apa
+ * pun; foto yang sudah tepat di Drive dilewati saat dikerjakan.
+ */
+export async function antrekanFotoPaksa(input: {
+  packageId: string;
+  locationIds: string[];
+}): Promise<{ laporan: number; foto: number }> {
+  if (input.locationIds.length === 0) return { laporan: 0, foto: 0 };
+  const laporan = await db.dailyReport.findMany({
+    where: { locationId: { in: input.locationIds }, location: { packageId: input.packageId }, photos: { some: {} } },
+    select: {
+      reportDate: true,
+      locationId: true,
+      location: { select: { slug: true } },
+      _count: { select: { photos: true } },
+    },
+    orderBy: { reportDate: "desc" },
+  });
+  if (laporan.length === 0) return { laporan: 0, foto: 0 };
+
+  const sekarang = new Date();
+  const baris = laporan.map((r) => {
+    const periode = r.reportDate.toISOString().slice(0, 10);
+    return {
+      kind: KIND_FOTO_HARIAN,
+      refKey: refKeyHarian(r.location.slug, periode),
+      periode,
+      packageId: input.packageId,
+      locationId: r.locationId,
+    };
+  });
+  await db.$transaction([
+    db.gDriveJob.createMany({ data: baris, skipDuplicates: true }),
+    db.gDriveJob.updateMany({
+      where: { kind: KIND_FOTO_HARIAN, refKey: { in: baris.map((b) => b.refKey) }, status: { not: "jalan" } },
+      data: {
+        status: "menunggu",
+        attempts: 0,
+        lastError: null,
+        nextAttemptAt: sekarang,
+        claimedAt: null,
+        finishedAt: null,
+      },
+    }),
+  ]);
+  return { laporan: laporan.length, foto: laporan.reduce((s, r) => s + r._count.photos, 0) };
+}
+
+/**
  * Laporan mingguan yang SUDAH naik ke Drive diantre ulang bila cuaca salah
  * satu hari di minggunya berubah (DECISIONS 659).
  *
@@ -491,6 +552,15 @@ async function jalankanSatu(
     return jalankanPekerjaanTermin(job, { baseUrl, jedaMs: JEDA_ANTAR_BERKAS_MS });
   }
   if (!job.locationId) return { batal: "Pekerjaan laporan tanpa lokasi." };
+  if (job.kind === KIND_FOTO_HARIAN) {
+    // Sengaja TANPA pemeriksaan status – itulah gunanya (DECISIONS 821).
+    return unggahFotoHarian({
+      locationId: job.locationId,
+      dateKey: job.periode,
+      byId: null,
+      jedaMs: JEDA_ANTAR_BERKAS_MS,
+    });
+  }
   if (job.kind === "laporan_harian" || job.kind === KIND_PDF_HARIAN) {
     const loc = await db.location.findUnique({
       where: { id: job.locationId },
@@ -692,28 +762,24 @@ export async function jalankanAntreanDrive(
   }
 }
 
-/** Termin yang sedang dikerjakan putaran khususnya di proses ini. */
-const terminSedangJalan = new Set<string>();
+/** Putaran khusus (termin, foto paksa) yang sedang berjalan di proses ini. */
+const khususSedangJalan = new Set<string>();
 
 /**
- * Putaran khusus berkas SATU termin, dipanggil di latar sesudah tombol
- * "Siapkan berkas Termin n" ditekan (DECISIONS 721).
- *
- * Berbeda dari putaran cron: TIDAK bergantung sakelar unggah otomatis (orang
- * menekan tombolnya sendiri), dan diulang sampai pekerjaan termin itu habis
- * atau `batasMs` lewat. Aturan lajunya sama (`kerjakanDaftar`); yang tersisa
- * diambil putaran cron atau tekanan berikutnya.
+ * Putaran yang dipicu TOMBOL, bukan cron: tidak bergantung sakelar unggah
+ * otomatis (orang menekan tombolnya sendiri), dan diulang sampai pekerjaan
+ * yang cocok `where` habis atau `batasMs` lewat. Aturan lajunya sama
+ * (`kerjakanDaftar`); yang tersisa diambil putaran cron atau tekanan berikutnya.
  */
-export async function jalankanAntreanTermin(opts: {
-  packageId: string;
-  terminKe: number;
-  batasMs?: number;
-}): Promise<HasilPutaran> {
+async function putaranKhusus(
+  kunci: string,
+  where: { kind: string; packageId: string; periode?: { startsWith: string } },
+  opts: { batasMs?: number; sibuk: string },
+): Promise<HasilPutaran> {
   const konfig = await getGDriveConfigDisplay();
   if (!konfig.connected) return putaranKosong({ terhubung: false });
-  const kunci = `${opts.packageId}:${opts.terminKe}`;
-  if (terminSedangJalan.has(kunci)) return putaranKosong({ berhenti: "Berkas termin ini sedang dikerjakan." });
-  terminSedangJalan.add(kunci);
+  if (khususSedangJalan.has(kunci)) return putaranKosong({ berhenti: opts.sibuk });
+  khususSedangJalan.add(kunci);
 
   const hasil = putaranKosong();
   const tenggat = Date.now() + (opts.batasMs ?? 10 * 60_000);
@@ -722,13 +788,7 @@ export async function jalankanAntreanTermin(opts: {
     await bebaskanMenggantung(new Date());
     while (Date.now() < tenggat) {
       const antre = await db.gDriveJob.findMany({
-        where: {
-          kind: KIND_BERKAS_TERMIN,
-          packageId: opts.packageId,
-          periode: { startsWith: awalanPeriodeTermin(opts.terminKe) },
-          status: "menunggu",
-          nextAttemptAt: { lte: new Date() },
-        },
+        where: { ...where, status: "menunggu", nextAttemptAt: { lte: new Date() } },
         orderBy: [{ nextAttemptAt: "asc" }, { createdAt: "asc" }],
         take: MAKS_PEKERJAAN_PER_PUTARAN,
         select: PILIH_PEKERJAAN,
@@ -740,18 +800,43 @@ export async function jalankanAntreanTermin(opts: {
       // (`kerjakanDaftar` mengisi `berhenti`; TS tidak melihat mutasinya.)
       if ((hasil.berhenti as string | null)?.startsWith("Google")) break;
     }
-    hasil.sisa = await db.gDriveJob.count({
-      where: {
-        kind: KIND_BERKAS_TERMIN,
-        packageId: opts.packageId,
-        periode: { startsWith: awalanPeriodeTermin(opts.terminKe) },
-        status: "menunggu",
-      },
-    });
+    hasil.sisa = await db.gDriveJob.count({ where: { ...where, status: "menunggu" } });
     return hasil;
   } finally {
-    terminSedangJalan.delete(kunci);
+    khususSedangJalan.delete(kunci);
   }
+}
+
+/**
+ * Putaran khusus berkas SATU termin, dipanggil di latar sesudah tombol
+ * "Siapkan berkas Termin n" ditekan (DECISIONS 721).
+ */
+export async function jalankanAntreanTermin(opts: {
+  packageId: string;
+  terminKe: number;
+  batasMs?: number;
+}): Promise<HasilPutaran> {
+  return putaranKhusus(
+    `termin:${opts.packageId}:${opts.terminKe}`,
+    {
+      kind: KIND_BERKAS_TERMIN,
+      packageId: opts.packageId,
+      periode: { startsWith: awalanPeriodeTermin(opts.terminKe) },
+    },
+    { batasMs: opts.batasMs, sibuk: "Berkas termin ini sedang dikerjakan." },
+  );
+}
+
+/**
+ * Putaran khusus foto dokumentasi SATU paket, dipanggil di latar sesudah
+ * tombol "Unggah semua foto dokumentasi" ditekan (DECISIONS 821).
+ */
+export async function jalankanAntreanFoto(opts: { packageId: string; batasMs?: number }): Promise<HasilPutaran> {
+  return putaranKhusus(
+    `foto:${opts.packageId}`,
+    { kind: KIND_FOTO_HARIAN, packageId: opts.packageId },
+    { batasMs: opts.batasMs, sibuk: "Foto dokumentasi paket ini sedang diunggah." },
+  );
 }
 
 /* ── Ringkasan untuk layar Sistem ────────────────────────────────────────── */

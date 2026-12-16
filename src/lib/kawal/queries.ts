@@ -1,6 +1,15 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { cocokkanLokasi, LABEL_BASIS, type BasisOtomatis, type Kandidat } from "./cocok";
+import {
+  cocokkanLokasi,
+  kunciWilayah,
+  LABEL_BASIS,
+  usulanKawalUntukLokasi,
+  type BarisCocok,
+  type BasisOtomatis,
+  type Kandidat,
+  type UsulanBaris,
+} from "./cocok";
 import type { PersonelKawal } from "./parser";
 import { PERAN_PENGAWAS, PETA_PERAN_KAWAL, type PeranPengawas } from "./peran";
 import { personelDariSnapshot } from "./personel-data";
@@ -95,6 +104,17 @@ export type DataPencocokan = {
   bukanMarlin: BarisKawalTampil[];
   /** Lokasi MARLIN organisasi ini yang belum punya pasangan – pilihan di Combobox. */
   lokasiBebas: LokasiPilihan[];
+  /**
+   * Arah sebaliknya (DECISIONS 818): baris Kawal yang belum berpasangan dan
+   * belum ditandai bukan MARLIN, dari daftar baris terbaru + snapshot. Null bila
+   * tidak diminta (tab lain) – daftarnya bisa seribu baris.
+   */
+  pilihKawal: {
+    /** Daftar baris terbaru sudah pernah terisi – kosong berarti belum ada sinkron sejak 818. */
+    daftarAda: boolean;
+    baris: BarisKawalTampil[];
+    perLokasi: { lokasi: LokasiPilihan; usulan: UsulanBaris[]; sekabupaten: number[] }[];
+  } | null;
 };
 
 const PILIH_BARIS = {
@@ -115,12 +135,15 @@ const PILIH_BARIS = {
  * dipasangkan, kandidat baris lain langsung menyesuaikan tanpa menunggu
  * sinkron berikutnya.
  */
-export async function dataPencocokanKawal(orgId: string): Promise<DataPencocokan> {
+export async function dataPencocokanKawal(
+  orgId: string,
+  opsi: { pilihKawal?: boolean } = {},
+): Promise<DataPencocokan> {
   const snap = await db.kawalSnapshot.findFirst({
     orderBy: { capturedAt: "desc" },
     select: { capturedAt: true, lokasi: { select: PILIH_BARIS, orderBy: { kawalId: "asc" } } },
   });
-  const [peta, semuaLokasi, lokasiOrg] = await Promise.all([
+  const [peta, semuaLokasi, lokasiOrg, daftarTerbaru] = await Promise.all([
     db.kawalLocationMap.findMany({ select: { kawalId: true, locationId: true, status: true, basis: true } }),
     lokasiUntukCocok(),
     db.location.findMany({
@@ -128,6 +151,20 @@ export async function dataPencocokanKawal(orgId: string): Promise<DataPencocokan
       select: { id: true, slug: true, name: true, village: true, regency: true, package: { select: { name: true } } },
       orderBy: [{ package: { name: "asc" } }, { name: "asc" }],
     }),
+    opsi.pilihKawal
+      ? db.kawalLatestRow.findMany({
+          select: {
+            kawalId: true,
+            namaKnmp: true,
+            desa: true,
+            kecamatan: true,
+            kabupaten: true,
+            provinsi: true,
+            latitude: true,
+            longitude: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   const pilihan = new Map<string, LokasiPilihan>(
@@ -176,6 +213,11 @@ export async function dataPencocokanKawal(orgId: string): Promise<DataPencocokan
   // Baris yang berpasangan / bukan MARLIN bisa saja tidak ada di snapshot
   // terakhir (baris "bukan MARLIN" memang tidak disimpan lagi): namanya
   // diambil dari snapshot terbaru yang memuatnya.
+  // Pasangan manual atas baris yang belum pernah masuk snapshot (DECISIONS
+  // 818) baru punya nama di daftar baris terbaru sampai sinkron berikutnya.
+  for (const d of daftarTerbaru) {
+    if (!perKawal.has(d.kawalId)) perKawal.set(d.kawalId, { ...d, noKontrak: null });
+  }
   const kurang = peta.map((p) => p.kawalId).filter((id) => !perKawal.has(id));
   if (kurang.length) {
     const lama = await db.kawalLocationSnapshot.findMany({
@@ -211,13 +253,83 @@ export async function dataPencocokanKawal(orgId: string): Promise<DataPencocokan
     (a, b) => a.lokasi.paket.localeCompare(b.lokasi.paket) || a.lokasi.nama.localeCompare(b.lokasi.nama),
   );
   bukanMarlin.sort((a, b) => a.namaKnmp.localeCompare(b.namaKnmp));
+  const lokasiBebas = [...pilihan.values()].filter((l) => !terpakai.has(l.id));
 
   return {
     snapshotAt: snap?.capturedAt ?? null,
     antrean,
     berpasangan,
     bukanMarlin,
-    lokasiBebas: [...pilihan.values()].filter((l) => !terpakai.has(l.id)),
+    lokasiBebas,
+    pilihKawal: opsi.pilihKawal
+      ? pilihKawalUntuk(lokasiBebas, semuaLokasi, [...barisSnap, ...daftarTerbaru], new Set(peta.map((p) => p.kawalId)), daftarTerbaru.length > 0)
+      : null,
+  };
+}
+
+type BarisMentah = {
+  kawalId: number;
+  namaKnmp: string;
+  desa: string | null;
+  kecamatan: string | null;
+  kabupaten: string;
+  provinsi: string | null;
+  latitude: { toString(): string } | null;
+  longitude: { toString(): string } | null;
+};
+
+/**
+ * Bahan "Pasangkan" dari sisi lokasi MARLIN (DECISIONS 818): baris Kawal yang
+ * masih lepas (tidak berpasangan, tidak ditandai bukan MARLIN), usulan teratas
+ * per lokasi, dan baris sekabupaten sebagai urutan berikutnya.
+ */
+function pilihKawalUntuk(
+  lokasiBebas: LokasiPilihan[],
+  semuaLokasi: Awaited<ReturnType<typeof lokasiUntukCocok>>,
+  sumber: BarisMentah[],
+  sudahDiputuskan: Set<number>,
+  daftarAda: boolean,
+): NonNullable<DataPencocokan["pilihKawal"]> {
+  const lepas = new Map<number, BarisMentah>();
+  for (const b of sumber) if (!sudahDiputuskan.has(b.kawalId) && !lepas.has(b.kawalId)) lepas.set(b.kawalId, b);
+  const baris = [...lepas.values()].sort(
+    (a, b) =>
+      (a.provinsi ?? "").localeCompare(b.provinsi ?? "") ||
+      a.kabupaten.localeCompare(b.kabupaten) ||
+      a.namaKnmp.localeCompare(b.namaKnmp) ||
+      a.kawalId - b.kawalId,
+  );
+  const cocok: BarisCocok[] = baris.map((b) => ({
+    kawalId: b.kawalId,
+    namaKnmp: b.namaKnmp,
+    desa: b.desa,
+    kabupaten: b.kabupaten,
+    noKontrak: null,
+    latitude: b.latitude == null ? null : Number(b.latitude),
+    longitude: b.longitude == null ? null : Number(b.longitude),
+  }));
+  const kunciKab = baris.map((b) => kunciWilayah(b.kabupaten));
+  const cocokPerId = new Map(semuaLokasi.map((l) => [l.id, l]));
+  return {
+    daftarAda,
+    baris: baris.map((b) => ({
+      kawalId: b.kawalId,
+      namaKnmp: b.namaKnmp,
+      desa: b.desa,
+      kecamatan: b.kecamatan,
+      kabupaten: b.kabupaten,
+      provinsi: b.provinsi,
+      noKontrak: null,
+    })),
+    perLokasi: lokasiBebas.map((lokasi) => {
+      const l = cocokPerId.get(lokasi.id);
+      const kab = kunciWilayah(lokasi.kabupaten);
+      return {
+        lokasi,
+        usulan: l ? usulanKawalUntukLokasi(l, cocok) : [],
+        sekabupaten: kab ? baris.filter((_, i) => kunciKab[i] === kab).map((b) => b.kawalId) : [],
+      };
+    }),
   };
 }
 

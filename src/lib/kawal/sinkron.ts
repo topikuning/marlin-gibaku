@@ -52,6 +52,26 @@ export function hashIsi(baris: BarisKawal[]): string {
   return createHash("sha256").update(json).digest("hex");
 }
 
+/**
+ * Identitas satu baris untuk daftar baris terbaru (DECISIONS 818). Sengaja
+ * TANPA nomor kontrak, angka, penyedia, atau field pribadi: daftar ini memuat
+ * juga lokasi milik entitas lain, dan yang dibutuhkan untuk memasangkan hanya
+ * nama, wilayah, dan titiknya.
+ */
+export function identitasBaris(b: BarisKawal, now: Date) {
+  return {
+    kawalId: b.kawalId,
+    namaKnmp: b.namaKnmp,
+    desa: b.desa,
+    kecamatan: b.kecamatan,
+    kabupaten: b.kabupaten,
+    provinsi: b.provinsi,
+    latitude: b.latitude,
+    longitude: b.longitude,
+    syncedAt: now,
+  };
+}
+
 function dataLokasi(b: BarisKawal) {
   return {
     kawalId: b.kawalId,
@@ -282,6 +302,11 @@ export async function sinkronKawal(opsi: {
         await tx.kontakPengawasKawal.deleteMany({});
         const kontak = kontakPengawasDari(pasangan, snapId ?? terakhir?.id ?? null, now);
         if (kontak.length) await tx.kontakPengawasKawal.createMany({ data: kontak });
+        // Daftar SEMUA baris – identitas saja – untuk pasang manual dari sisi
+        // lokasi MARLIN (DECISIONS 818). Diganti seluruhnya, juga saat isi
+        // snapshot tidak berubah.
+        await tx.kawalLatestRow.deleteMany({});
+        await tx.kawalLatestRow.createMany({ data: parse.baris.map((b) => identitasBaris(b, now)) });
         return snapId;
       },
       { timeout: 60_000 },

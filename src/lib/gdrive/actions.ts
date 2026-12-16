@@ -1,10 +1,16 @@
 "use server";
 
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { ForbiddenError, requireCapability, requireLocationAccess } from "@/lib/auth/session";
+import {
+  ForbiddenError,
+  accessibleLocationIds,
+  requireCapability,
+  requireLocationAccess,
+} from "@/lib/auth/session";
 import {
   GDriveError,
   buangKeSampah,
@@ -20,7 +26,7 @@ import { folderMilikMarlin } from "./milik";
 import { kabarSiapkan, siapkanStruktur } from "./siapkan";
 import { KIND_BERKAS_TERMIN } from "@/lib/penagihan/berkas-termin-aturan";
 import { hitungSimpul, strukturDriveKkp } from "./struktur";
-import { clearGDriveToken, saveGDriveClient } from "./config";
+import { clearGDriveToken, getGDriveConfigDisplay, saveGDriveClient } from "./config";
 import { parseDriveFolderId } from "./parse";
 import {
   activityPath,
@@ -399,6 +405,69 @@ export async function uploadDailyReportToDriveAction(
     return hasil.galat
       ? { error: `${hasil.ringkas} Penyebab: ${hasil.galat.pesan}` }
       : { success: hasil.ringkas };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/**
+ * UNGGAH SEMUA FOTO DOKUMENTASI PAKET, APA PUN STATUS LAPORANNYA (DECISIONS 821).
+ *
+ * Permintaan user 2026-12-15: "tanpa peduli statusnya, aku butuh pemaksaan,
+ * mau itu draft atau kirim (selain final) untuk ambil dokumentasi foto di
+ * laporan harian maupun per kategori/sarana".
+ *
+ * Foto semua laporan harian ber-foto di lokasi paket yang boleh diakses
+ * penekannya diantre, lalu dikerjakan di latar (tidak bergantung sakelar unggah
+ * otomatis). PDF laporan tidak ikut. Yang sudah tepat di Drive dilewati.
+ */
+export async function unggahSemuaFotoDokumentasiAction(
+  _prev: GDriveActionState,
+  formData: FormData,
+): Promise<GDriveActionState> {
+  try {
+    const user = await requireCapability("report.export");
+    const parsed = z.uuid().safeParse(formData.get("packageId"));
+    if (!parsed.success) return { error: "Paket tidak valid." };
+    const pkg = await db.package.findFirst({
+      where: { id: parsed.data, orgId: user.orgId },
+      select: { id: true, driveFolderId: true, locations: { select: { id: true } } },
+    });
+    if (!pkg) return { error: "Paket tidak ditemukan." };
+    if (!pkg.driveFolderId) return { error: "Folder Drive paket ini belum diatur. Simpan dulu link foldernya." };
+    if (!(await getGDriveConfigDisplay()).connected) {
+      return { error: "Akun Google belum terhubung. Hubungkan dulu di Sistem → Integrasi → Google Drive." };
+    }
+
+    const boleh = await accessibleLocationIds(user);
+    const locationIds = pkg.locations.map((l) => l.id).filter((id) => boleh === null || boleh.includes(id));
+    if (locationIds.length === 0) throw new ForbiddenError("Anda tidak punya akses ke lokasi paket ini.");
+
+    const { antrekanFotoPaksa } = await import("./antrean");
+    const antre = await antrekanFotoPaksa({ packageId: pkg.id, locationIds });
+    await audit(user.id, "gdrive.foto_paksa", "package", pkg.id, {
+      lokasi: locationIds.length,
+      laporan: antre.laporan,
+      foto: antre.foto,
+    });
+    if (antre.laporan === 0) return { success: "Belum ada foto di laporan harian paket ini." };
+
+    try {
+      after(async () => {
+        const { jalankanAntreanFoto } = await import("./antrean");
+        await jalankanAntreanFoto({ packageId: pkg.id });
+      });
+    } catch (err) {
+      // Barisnya sudah di antrean; putaran cron berikutnya yang mengambilnya.
+      console.error("[gdrive] gagal menjadwalkan unggah foto dokumentasi:", err);
+    }
+    revalidatePath(`/paket/${pkg.id}`);
+    return {
+      success:
+        `${antre.foto} foto dari ${antre.laporan} laporan harian sedang diunggah ke Drive, apa pun status ` +
+        "laporannya. Foto yang sudah ada di Drive dilewati. Foto yang belum terunggah dalam 10 menit " +
+        "dilanjutkan unggah otomatis bila menyala, atau tekan tombol ini lagi.",
+    };
   } catch (err) {
     return fail(err);
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useAksi } from "@/lib/aksi-klien";
 import { Banner, Button, Combobox, Input, Label } from "@/components/ui";
@@ -111,6 +111,90 @@ export function FormPasangkan({
           Bukan lokasi MARLIN
         </Button>
       </div>
+      {state?.error ? <Banner tone="error" title={state.error} /> : null}
+    </form>
+  );
+}
+
+export type LokasiTanpaPasangan = {
+  id: string;
+  nama: string;
+  keterangan: string;
+  usulan: { kawalId: number; label: string }[];
+  sekabupaten: number[];
+};
+
+/**
+ * Arah sebaliknya (DECISIONS 818): pilih baris Kawal untuk lokasi MARLIN yang
+ * tidak dikenali pencocok otomatis. Daftar baris dikirim SEKALI dan dipakai
+ * semua lokasi; urutannya usulan → sekabupaten → sisanya.
+ */
+export function PasangkanLokasiBebas({
+  baris,
+  lokasi,
+}: {
+  baris: { kawalId: number; label: string }[];
+  lokasi: LokasiTanpaPasangan[];
+}) {
+  return (
+    <ul className="divide-y divide-border">
+      {lokasi.map((l) => (
+        <li key={l.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+          <div>
+            <p className="text-sm font-medium text-ink">{l.nama}</p>
+            <p className="text-[13px] text-ink-muted">{l.keterangan}</p>
+          </div>
+          <FormPasangkanLokasi lokasi={l} baris={baris} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FormPasangkanLokasi({ lokasi, baris }: { lokasi: LokasiTanpaPasangan; baris: { kawalId: number; label: string }[] }) {
+  const [state, aksi, sibuk] = useAksiPeta();
+  const opsi = useMemo<ComboOption[]>(() => {
+    const dipakai = new Set(lokasi.usulan.map((u) => u.kawalId));
+    const label = new Map(baris.map((b) => [b.kawalId, b.label]));
+    const sekab = lokasi.sekabupaten.filter((id) => !dipakai.has(id));
+    for (const id of sekab) dipakai.add(id);
+    return [
+      ...lokasi.usulan.map((u) => ({ value: String(u.kawalId), label: u.label })),
+      ...sekab.map((id) => ({ value: String(id), label: label.get(id) ?? `Kawal #${id}` })),
+      ...baris.filter((b) => !dipakai.has(b.kawalId)).map((b) => ({ value: String(b.kawalId), label: b.label })),
+    ];
+  }, [lokasi, baris]);
+  const [pilih, setPilih] = useState(lokasi.usulan[0] ? String(lokasi.usulan[0].kawalId) : "");
+  // Label lengkap pilihan saat ini: di ponsel kotak pilihan memotongnya, padahal
+  // petunjuknya (nama mirip, kabupaten, jarak) yang dipakai untuk memutuskan.
+  const terpilih = opsi.find((o) => o.value === pilih)?.label;
+  return (
+    <form action={aksi} className="space-y-2">
+      <input type="hidden" name="locationId" value={lokasi.id} />
+      <input type="hidden" name="arah" value="lokasi" />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-64 flex-1">
+          <Combobox
+            name="kawalId"
+            options={opsi}
+            value={pilih}
+            onChange={setPilih}
+            placeholder="Pilih baris Kawal…"
+            searchThreshold={0}
+          />
+        </div>
+        <Button
+          type="submit"
+          name="aksi"
+          value="pasangkan"
+          variant="primary"
+          loading={sibuk}
+          aria-label={`Pasangkan ${lokasi.nama}`}
+        >
+          Pasangkan
+        </Button>
+      </div>
+      {terpilih ? <p className="text-[13px] text-ink-muted">{terpilih}</p> : null}
       {state?.error ? <Banner tone="error" title={state.error} /> : null}
     </form>
   );

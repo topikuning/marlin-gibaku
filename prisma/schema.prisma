@@ -4726,6 +4726,25 @@ model KawalLocationMap {
   @@map("kawal_location_maps")
 }
 
+/// Daftar SEMUA baris lokasi Kawal dari sinkron berhasil terakhir – identitas
+/// saja (nama, wilayah, titik), tanpa angka, kontrak, atau data pribadi
+/// (DECISIONS 818). Diganti seluruhnya tiap putaran. Gunanya: lokasi MARLIN
+/// yang tidak dikenali pencocok otomatis tetap bisa dipasangkan orang, termasuk
+/// dengan baris yang tidak masuk snapshot.
+model KawalLatestRow {
+  kawalId   Int      @id @map("kawal_id")
+  namaKnmp  String   @map("nama_knmp")
+  desa      String?
+  kecamatan String?
+  kabupaten String
+  provinsi  String?
+  latitude  Decimal? @db.Decimal(10, 7)
+  longitude Decimal? @db.Decimal(10, 7)
+  syncedAt  DateTime @map("synced_at") @db.Timestamptz
+
+  @@map("kawal_latest_rows")
+}
+
 /// Keputusan orang: sarana Kawal ↔ kelompok RAB MARLIN (kategori tingkat 1)
 /// di satu lokasi (DECISIONS 694). Usulan otomatis TIDAK disimpan – dihitung
 /// ulang setiap kali dari nama, jadi hanya keputusan yang punya baris.

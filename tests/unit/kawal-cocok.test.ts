@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { cocokkanLokasi, kunciKontrak, kunciWilayah, type BarisCocok, type LokasiCocok } from "@/lib/kawal/cocok";
+import {
+  cocokkanLokasi,
+  jarakEdit,
+  kunciKontrak,
+  kunciWilayah,
+  namaMirip,
+  usulanKawalUntukLokasi,
+  type BarisCocok,
+  type LokasiCocok,
+} from "@/lib/kawal/cocok";
 
 /**
  * PENCOCOKAN LOKASI KAWAL ↔ MARLIN (DECISIONS 690). Otomatis hanya bila
@@ -169,5 +178,93 @@ describe("pencocokan lokasi Kawal", () => {
     expect(k.kandidat[0].locationId).toBe("dekat");
     expect(k.kandidat[0].jarakKm).toBeLessThan(0.2);
     expect(k.kandidat[1].jarakKm).toBeGreaterThan(200);
+  });
+});
+
+describe("nama yang hanya beda spasi (DECISIONS 818)", () => {
+  it("Kedung Segog = Kedungsegog: dipasangkan otomatis, tidak dibuang", () => {
+    const [k] = cocokkanLokasi(
+      [baris({ kawalId: 20, namaKnmp: "KNMP Kedung Segog", desa: "Kedung Segog", kabupaten: "Kab. Batang" })],
+      [lokasi({ id: "kedungsegog", name: "Kedungsegog", village: "Kedungsegog", regency: "Batang" })],
+      [],
+    );
+    expect(k).toMatchObject({ jenis: "berpasangan", locationId: "kedungsegog", baru: { basis: "desa_kabupaten" } });
+  });
+
+  it("beda huruf tetap tidak dipasangkan otomatis", () => {
+    const [k] = cocokkanLokasi(
+      [baris({ kawalId: 21, desa: "Watu Prapat", kabupaten: "Pasuruan" })],
+      [lokasi({ id: "watuprapat", village: "Watuprapat", regency: "Pasuruan" })],
+      [],
+    );
+    expect(k.jenis).toBe("berpasangan");
+    const [k2] = cocokkanLokasi(
+      [baris({ kawalId: 22, desa: "Wotuprapat", kabupaten: "Pasuruan" })],
+      [lokasi({ id: "watuprapat", village: "Watuprapat", regency: "Pasuruan" })],
+      [],
+    );
+    expect(k2.jenis).toBe("buang");
+  });
+});
+
+describe("kemiripan nama", () => {
+  it("jarak edit berhenti di batas", () => {
+    expect(jarakEdit("watuprapat", "wotuprapat", 2)).toBe(1);
+    expect(jarakEdit("kuta", "banjar", 1)).toBe(2);
+    expect(jarakEdit("abc", "abc", 0)).toBe(0);
+  });
+
+  it("memuat, beda ketik kecil, dan beda spasi dihitung mirip; nama pendek tidak dipaksakan", () => {
+    expect(namaMirip("batah timur", "batah timur kec tanjung bumi")).toBe(true);
+    expect(namaMirip("watuprapat", "wotuprapat")).toBe(true);
+    expect(namaMirip("kedung segog", "kedungsegog")).toBe(true);
+    expect(namaMirip("junganyar", "jungayar")).toBe(true);
+    expect(namaMirip("kuta", "kute")).toBe(true);
+    expect(namaMirip("kuta", "banjar")).toBe(false);
+    expect(namaMirip("bajo", "bayu")).toBe(false);
+    // Tiga huruf terlalu pendek untuk "memuat": "uta" ada di banyak nama.
+    expect(namaMirip("uta", "kutamandalika")).toBe(false);
+    expect(namaMirip("", "kuta")).toBe(false);
+  });
+});
+
+describe("usulan baris Kawal untuk lokasi MARLIN tanpa pasangan (DECISIONS 818)", () => {
+  const L = lokasi({
+    id: "batah-timur",
+    name: "Batah Timur",
+    village: "Batah Timur",
+    regency: "Bangkalan",
+    gpsLat: -6.9,
+    gpsLng: 112.9,
+  });
+
+  it("nama sama, mirip, dan titik dekat diurutkan dari petunjuk terkuat", () => {
+    const u = usulanKawalUntukLokasi(L, [
+      baris({ kawalId: 1, namaKnmp: "KNMP Batah Timur", desa: "Batah Timur", kabupaten: "Kabupaten Bangkalan" }),
+      baris({ kawalId: 2, namaKnmp: "KNMP Batah Timor", kabupaten: "Bangkalan" }),
+      baris({ kawalId: 3, namaKnmp: "KNMP Tengket", kabupaten: "Bangkalan", latitude: -6.905, longitude: 112.9 }),
+      baris({ kawalId: 4, namaKnmp: "KNMP Sumber", kabupaten: "Bangkalan" }),
+      baris({ kawalId: 5, namaKnmp: "KNMP Batah Timur", kabupaten: "Sumenep" }),
+    ]);
+    // Mirip di kabupaten yang sama mengalahkan nama sama di kabupaten lain:
+    // nama desa kembar antarkabupaten itu biasa, salah ketik di kabupaten
+    // yang sama lebih mungkin desa yang sama.
+    expect(u.map((x) => x.kawalId)).toEqual([1, 2, 5, 3]);
+    expect(u[0]).toMatchObject({ namaSama: true, kabupatenSama: true });
+    expect(u[1]).toMatchObject({ namaSama: false, mirip: true, kabupatenSama: true });
+    expect(u[2]).toMatchObject({ namaSama: true, kabupatenSama: false });
+    expect(u[3]).toMatchObject({ namaSama: false, mirip: false });
+    expect(u[3].jarakKm).toBeLessThan(1);
+  });
+
+  it("mirip di kabupaten lain yang jauh bukan usulan – nama umum tidak membanjiri daftar", () => {
+    const u = usulanKawalUntukLokasi(L, [baris({ kawalId: 9, namaKnmp: "KNMP Batah Timor", kabupaten: "Sumenep" })]);
+    expect(u).toEqual([]);
+  });
+
+  it("dibatasi jumlahnya", () => {
+    const banyak = Array.from({ length: 9 }, (_, i) => baris({ kawalId: i + 1, desa: "Batah Timur" }));
+    expect(usulanKawalUntukLokasi(L, banyak)).toHaveLength(5);
+    expect(usulanKawalUntukLokasi(L, banyak, 2).map((x) => x.kawalId)).toEqual([1, 2]);
   });
 });
