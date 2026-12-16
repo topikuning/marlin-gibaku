@@ -293,8 +293,9 @@ function IsianProgresMinggu({
         </div>
       </div>
       <p className="text-[12px] text-ink-muted">
-        {keterangan} Berkas termin di Drive (laporan, dokumentasi per item, Kurva S) diisi sampai akhir minggu prestasi,
-        dari laporan harian yang sudah final.
+        {keterangan} Berkas termin di Drive (laporan, dokumentasi per item, Kurva S) diisi sampai akhir minggu prestasi.
+        Laporan diambil dari laporan harian yang sudah final; foto dokumentasi dari semua laporan harian, apa pun
+        statusnya.
       </p>
     </>
   );

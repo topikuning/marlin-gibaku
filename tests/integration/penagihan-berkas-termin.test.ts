@@ -31,6 +31,10 @@ vi.mock("@/lib/r2", () => ({
   r2GetBuffer: async () => Buffer.from("isi"),
   classifyR2Error: (e: unknown) => String(e),
 }));
+/* Foto ber-cap untuk unggah foto laporan harian (DECISIONS 822). */
+vi.mock("@/lib/photo-stamp/cap-latar", () => ({
+  r2GetFotoBercap: async (key: string) => Buffer.from(`foto:${key}`),
+}));
 vi.mock("@/lib/penyimpanan/berkas", async (importAsli) => ({
   ...(await importAsli<typeof import("@/lib/penyimpanan/berkas")>()),
   ambilBerkas: async () => Buffer.from("isi dokumen"),
@@ -116,6 +120,11 @@ vi.mock("@/lib/gdrive/client", () => {
       for (const [k, ids] of isiDrive) isiDrive.set(k, ids.filter((x) => x !== id));
       pintasan = pintasan.filter((x) => x.id !== id);
     },
+    // Pintasan "6. DOKUMENTASI" dari unggah foto laporan harian (DECISIONS 666/821).
+    buangPintasan: async (id: string) => {
+      pintasan = pintasan.filter((x) => x.id !== id);
+    },
+    ubahPintasan: async () => {},
   };
 });
 vi.mock("@/lib/gdrive/config", () => ({
@@ -169,9 +178,11 @@ vi.mock("@/lib/auth/session", async (importAsli) => {
 
 const { db } = await import("@/lib/db");
 const { antrekanBerkasTermin, ringkasBerkasTermin } = await import("@/lib/penagihan/berkas-termin");
-const { jalankanAntreanTermin, jalankanAntreanDrive, ringkasAntrean } = await import("@/lib/gdrive/antrean");
+const { jalankanAntreanTermin, jalankanAntreanDrive, ringkasAntrean, KIND_FOTO_HARIAN } = await import("@/lib/gdrive/antrean");
 const { setGDriveOtomatisAktif } = await import("@/lib/gdrive/setelan");
-const { siapkanBerkasTerminAction, unggahBerkasTerminAction } = await import("@/lib/penagihan/actions");
+const { isiDokumentasiTerminAction, siapkanBerkasTerminAction, unggahBerkasTerminAction } = await import(
+  "@/lib/penagihan/actions"
+);
 const { uploadDocument } = await import("@/lib/documents");
 
 const suffix = `bt${Date.now().toString(36)}`;
@@ -321,7 +332,16 @@ describe("antrekanBerkasTermin", () => {
   it("termin 1 minggu 1–3: pola berkas yang lolos – Kurva S & mingguan per lokasi AKTIF s.d. minggu prestasi", async () => {
     await progres(1, 3);
     const r = await antrekanBerkasTermin(packageId, 1, sesi());
-    expect(r).toEqual({ ok: true, jumlah: 15, rentang: { awal: 1, akhir: 3 }, dariDrive: 0, dibuang: 0 });
+    // Foto 3 Juli desa satu belum ada di Drive: diantre naik lebih dulu (DECISIONS 822).
+    expect(r).toEqual({
+      ok: true,
+      jumlah: 15,
+      rentang: { awal: 1, akhir: 3 },
+      dariDrive: 0,
+      dibuang: 0,
+      foto: { laporan: 1, foto: 1 },
+      lokasiFoto: 2,
+    });
     // SPMK 1 + (Kurva 1 + mingguan 1 + harian 3 + bulanan 1 + dokumentasi 1) × 2 lokasi aktif.
     const j = await pekerjaan();
     expect(j).toHaveLength(15);
@@ -608,19 +628,33 @@ describe("jalankanAntreanTermin", () => {
   });
 
   it("berkas yang tidak bisa disusun tercatat dengan sebabnya, tidak diulang", async () => {
-    // Laporan dibuka kembali: belum ada foto dari laporan FINAL di rentang termin.
+    // Termin 2 = minggu 4–5 (20 Juli – 2 Agustus): tidak ada foto pekerjaan sama sekali.
+    await antrekanBerkasTermin(packageId, 2, sesi());
+    await jalankanAntreanTermin({ packageId, terminKe: 2 });
+    const r = await ringkasBerkasTermin(packageId, 2);
+    expect(r.batal).toBe(2);
+    expect(r.masalah).toHaveLength(2);
+    expect(r.masalah.filter((m) => m.label === "Dokumentasi pekerjaan per item").map((m) => m.lokasi).sort()).toEqual([
+      "Desa dua",
+      "Desa satu",
+    ]);
+    expect(r.masalah[0].pesan).toMatch(/Belum ada foto pekerjaan di laporan harian minggu ke-4 s\.d\. ke-5/);
+    await db.gDriveJob.deleteMany({ where: { packageId, periode: { startsWith: "2|" } } });
+  });
+
+  it("laporan dibuka kembali (tidak final): fotonya TETAP dipasang di dokumentasi termin (DECISIONS 822)", async () => {
     await db.dailyReport.updateMany({ where: { location: { packageId }, status: "final" }, data: { status: "disetujui" } });
     try {
       await antrekanBerkasTermin(packageId, 1, sesi());
       await jalankanAntreanTermin({ packageId, terminKe: 1 });
       const r = await ringkasBerkasTermin(packageId, 1);
-      expect(r.batal).toBe(2);
-      expect(r.masalah).toHaveLength(2);
-      expect(r.masalah.filter((m) => m.label === "Dokumentasi pekerjaan per item").map((m) => m.lokasi).sort()).toEqual([
-        "Desa dua",
-        "Desa satu",
-      ]);
-      expect(r.masalah[0].pesan).toMatch(/Belum ada foto pekerjaan dari laporan harian final/);
+      expect(r.batal).toBe(0);
+      expect(r.masalah).toEqual([]);
+      const dok = await db.gDriveJob.findMany({
+        where: { packageId, kind: "berkas_termin", periode: { startsWith: "1|dokumentasi|" } },
+        select: { status: true },
+      });
+      expect(dok.map((d) => d.status)).toEqual(["sukses", "sukses"]);
     } finally {
       await db.dailyReport.updateMany({ where: { location: { packageId }, status: "disetujui" }, data: { status: "final" } });
     }
@@ -772,18 +806,27 @@ describe("lima surat otomatis dari tombol Siapkan berkas (DECISIONS 724)", () =>
     });
   }
 
-  it("data belum lengkap: berhenti di surat pertama dengan tautan 'isi di …', tidak ada surat, berkas tidak diantre", async () => {
+  it("data belum lengkap: surat berhenti di surat pertama dengan tautan 'isi di …', tapi berkas lain TETAP disiapkan (DECISIONS 822)", async () => {
     await progresLengkap(1, 3, 26.6);
-    const sebelum = await db.gDriveJob.count({ where: { packageId } });
+    // Pekerjaan buang lama disimpan sebagai jejak; yang diantre ulang hanya isi termin.
+    const terminSatu = async () =>
+      (await pekerjaan()).filter((x) => x.periode.startsWith("1|") && !x.refKey.startsWith("buang>"));
+    await db.gDriveJob.updateMany({ where: { packageId, kind: "berkas_termin" }, data: { status: "sukses" } });
     const r = await siapkanBerkasTerminAction(undefined, form(1, LIMA));
-    expect(r?.error).toMatch(/Kota penulisan surat/);
+    expect(r?.error).toBeUndefined();
+    expect(r?.success).toMatch(/berkas Termin 1 sedang disiapkan/);
+    expect(r?.peringatan).toMatch(/^Berkas lain tetap disiapkan\. Kota penulisan surat/);
     expect(r?.kurang?.[0].href).toBe(`/paket/${packageId}/termin#data-surat`);
+    expect((await terminSatu()).every((x) => x.status === "menunggu")).toBe(true);
+    expect(tertunda).toHaveLength(1);
+
     await db.vendor.updateMany({ where: { name: VENDOR }, data: { kotaSurat: "Bogor", polaNomorSurat: "77.{urut}/SP/{bulan}/{tahun}" } });
     const r2 = await siapkanBerkasTerminAction(undefined, form(1, LIMA));
-    expect(r2?.judul).toMatch(/Surat Permohonan Pemeriksaan Pekerjaan belum bisa disusun/);
+    expect(r2?.peringatan).toMatch(/Surat Permohonan Pemeriksaan Pekerjaan belum bisa disusun/);
     expect(r2?.kurang?.length).toBeGreaterThan(0);
     expect(await suratTermin(1)).toEqual([]);
-    expect(await db.gDriveJob.count({ where: { packageId } })).toBe(sebelum);
+    // Surat yang belum ada tidak ikut diantre ke Drive.
+    expect((await terminSatu()).some((x) => /^1\|berkas\|\|(9a|9b|10a|10b|10c)\|s/.test(x.periode))).toBe(false);
   });
 
   it("data lengkap: kelima surat dibuat berurutan dengan tanggal formulir dan nomor otomatis, lalu ikut disalin ke Drive", async () => {
@@ -938,16 +981,29 @@ describe("dokumentasi pekerjaan per item", () => {
       })
     )!;
 
-  it("minggu 1–2: hanya foto ITEM dari laporan FINAL di rentang termin, sebagai pintasan ke berkas fotonya, per item pekerjaan", async () => {
+  /** Berkas Drive foto 3 Juli desa satu – belum naik saat disiapkan, diunggah lebih dulu (DECISIONS 822). */
+  const idFoto3Juli = async () => {
+    const ph = await db.photo.findFirstOrThrow({ where: { r2Key: `uji/${suffix}/satu/2026-07-03/0.jpg` }, select: { id: true } });
+    return (
+      await db.gDriveUpload.findFirstOrThrow({
+        where: { kind: "laporan_harian", status: "sukses", photoId: ph.id },
+        orderBy: { createdAt: "desc" },
+        select: { fileId: true },
+      })
+    ).fileId!;
+  };
+
+  it("minggu 1–2: hanya foto ITEM di rentang termin, sebagai pintasan ke berkas fotonya, per item pekerjaan", async () => {
     await progres(1, 2);
     const h = await jalankan();
     expect(h.gagal).toBe(0);
     const satu = pintasan.filter((x) => x.folderId === folder8("DESA SATU"));
-    // 2 Jul (dua foto item) + 8 Jul; bukan foto bukan-item, bukan yang belum naik, bukan 20 Agu.
-    expect(satu.map((x) => x.targetId).sort()).toEqual(["foto-satu-a", "foto-satu-b", "foto-satu-c"]);
+    // 2 Jul (dua foto item) + 3 Jul (diunggah dulu) + 8 Jul; bukan foto bukan-item, bukan 20 Agu.
+    expect(satu.map((x) => x.targetId).sort()).toEqual(["foto-satu-a", "foto-satu-b", "foto-satu-c", await idFoto3Juli()].sort());
     expect(satu.map((x) => x.name).sort()).toEqual([
       "2026-07-02 – Tapak beton – 01",
       "2026-07-02 – Tapak beton – 02",
+      "2026-07-03 – Tapak beton – 01",
       "2026-07-08 – Tapak beton – 01",
     ]);
     expect(pintasan.some((x) => x.targetId === "foto-satu-luar" || x.targetId === "foto-satu-lain")).toBe(false);
@@ -965,10 +1021,9 @@ describe("dokumentasi pekerjaan per item", () => {
     await progres(1, 1);
     await jalankan();
     expect(sampah).toContain(c.id);
-    expect(pintasan.filter((x) => x.folderId === folder8("DESA SATU")).map((x) => x.targetId).sort()).toEqual([
-      "foto-satu-a",
-      "foto-satu-b",
-    ]);
+    expect(pintasan.filter((x) => x.folderId === folder8("DESA SATU")).map((x) => x.targetId).sort()).toEqual(
+      ["foto-satu-a", "foto-satu-b", await idFoto3Juli()].sort(),
+    );
     await progres(1, 3);
   });
 
@@ -980,5 +1035,123 @@ describe("dokumentasi pekerjaan per item", () => {
     const t2 = `${INDUK}/TERMIN 2 (50%) ${VENDOR}/8. Dokumentasi Pekerjaan Per Item/DOKUMENTASI - DESA SATU/I · 1 Tapak beton`;
     expect(pintasan.filter((x) => x.folderId === t2).map((x) => x.targetId)).toEqual(["foto-satu-c"]);
     await progres(1, 3);
+  });
+});
+
+/*
+ * FOTO TERMIN SEKALI KLIK (DECISIONS 822). User 2026-12-16: *"intinya soal foto
+ * termin ini, aku tidak peduli dokumen lain sudah siap atau belum, sekali klik
+ * terisi dokumentasi terminnya juga."*
+ */
+describe("foto dokumentasi termin sekali klik", () => {
+  const folderDua = `${INDUK}/TERMIN 1 (25%) ${VENDOR}/8. Dokumentasi Pekerjaan Per Item/DOKUMENTASI - DESA DUA/I · 1 Tapak beton`;
+  const form = () => {
+    const f = new FormData();
+    f.set("packageId", packageId);
+    f.set("terminKe", "1");
+    return f;
+  };
+  /** Laporan DRAFT desa dua dengan satu foto item yang belum pernah naik ke Drive. */
+  async function laporanDraft(tanggal: string) {
+    const loc = await db.location.findFirstOrThrow({ where: { packageId, name: "Desa dua" } });
+    const item = await db.rabNode.findFirstOrThrow({ where: { revision: { locationId: loc.id }, kind: "item" } });
+    const r = await db.dailyReport.create({
+      data: { locationId: loc.id, reportDate: new Date(`${tanggal}T00:00:00Z`), status: "draft", createdById: pengguna!.id, weather: "cerah" },
+    });
+    const baris = await db.dailyReportItem.create({
+      data: { reportId: r.id, rabNodeId: item.id, lineageKey: "I#1", volumeDone: 1, valueDone: 1000n },
+    });
+    return db.photo.create({
+      data: { locationId: loc.id, reportId: r.id, reportItemId: baris.id, r2Key: `uji/${suffix}/dua/${tanggal}/0.jpg`, sha256: `${suffix}-dua-${tanggal}`, bytes: 10 },
+    });
+  }
+  const berkasFoto = async (photoId: string) =>
+    (await db.gDriveUpload.findFirst({ where: { kind: "laporan_harian", status: "sukses", photoId }, select: { fileId: true } }))?.fileId;
+  const dokDua = async () =>
+    db.gDriveJob.findFirstOrThrow({
+      where: { packageId, kind: "berkas_termin", periode: { startsWith: "1|dokumentasi|" }, location: { name: "Desa dua" } },
+      select: { status: true, attempts: true, lastError: true, nextAttemptAt: true },
+    });
+
+  it("laporan DRAFT: fotonya diunggah dulu ke Drive, lalu dipasang di dokumentasi termin", async () => {
+    await progres(1, 3);
+    const ph = await laporanDraft("2026-07-06");
+    const r = await antrekanBerkasTermin(packageId, 1, sesi());
+    expect(r).toMatchObject({ ok: true, foto: { laporan: 1, foto: 1 }, lokasiFoto: 2 });
+    // Foto diantre lebih dulu dari dokumentasinya.
+    const foto = await db.gDriveJob.findFirstOrThrow({ where: { packageId, kind: KIND_FOTO_HARIAN, periode: "2026-07-06" } });
+    expect(foto.status).toBe("menunggu");
+    expect(foto.nextAttemptAt.getTime()).toBeLessThan((await dokDua()).nextAttemptAt.getTime());
+
+    const h = await jalankanAntreanTermin({ packageId, terminKe: 1 });
+    expect(h.sisa).toBe(0);
+    const id = await berkasFoto(ph.id);
+    expect(id).toBeTruthy();
+    expect(pintasan.filter((x) => x.folderId === folderDua).map((x) => x.targetId).sort()).toEqual(["foto-dua-a", id].sort());
+    expect((await dokDua()).status).toBe("sukses");
+  });
+
+  it("foto yang masih antre: dokumentasinya DITUNDA tanpa menambah percobaan, lalu terpasang sesudah fotonya naik", async () => {
+    const ph = await laporanDraft("2026-07-07");
+    await antrekanBerkasTermin(packageId, 1, sesi());
+    // Seolah unggah fotonya sedang mundur karena Google menahan laju.
+    const nanti = new Date(Date.now() + 3_600_000);
+    await db.gDriveJob.updateMany({ where: { packageId, kind: KIND_FOTO_HARIAN, periode: "2026-07-07" }, data: { nextAttemptAt: nanti } });
+
+    await jalankanAntreanTermin({ packageId, terminKe: 1 });
+    const d = await dokDua();
+    expect(d).toMatchObject({ status: "menunggu", attempts: 0, lastError: null });
+    expect(d.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+    expect((await ringkasBerkasTermin(packageId, 1)).fotoMenunggu).toBe(1);
+    expect(await berkasFoto(ph.id)).toBeFalsy();
+
+    // Tibalah giliran fotonya; dokumentasi menyusul (urutan antrean = `nextAttemptAt`).
+    const kini = Date.now();
+    await db.gDriveJob.updateMany({ where: { packageId, kind: KIND_FOTO_HARIAN }, data: { nextAttemptAt: new Date(kini - 1000) } });
+    await db.gDriveJob.updateMany({
+      where: { packageId, kind: "berkas_termin", periode: { startsWith: "1|dokumentasi|" } },
+      data: { nextAttemptAt: new Date(kini) },
+    });
+    await jalankanAntreanTermin({ packageId, terminKe: 1 });
+    const id = await berkasFoto(ph.id);
+    expect(id).toBeTruthy();
+    expect(pintasan.some((x) => x.folderId === folderDua && x.targetId === id)).toBe(true);
+    expect((await dokDua()).status).toBe("sukses");
+    expect((await ringkasBerkasTermin(packageId, 1)).fotoMenunggu).toBe(0);
+  });
+
+  it("foto yang GAGAL sungguhan (bukan ditahan laju) tidak menahan dokumentasi lokasinya – fotonya disebut belum ada di Drive", async () => {
+    const ph = await laporanDraft("2026-07-09");
+    await antrekanBerkasTermin(packageId, 1, sesi());
+    await db.gDriveJob.updateMany({
+      where: { packageId, kind: KIND_FOTO_HARIAN, periode: "2026-07-09" },
+      data: { attempts: 1, lastError: "berkas foto rusak", nextAttemptAt: new Date(Date.now() + 3_600_000) },
+    });
+    await jalankanAntreanTermin({ packageId, terminKe: 1 });
+    expect(await berkasFoto(ph.id)).toBeFalsy();
+    expect((await dokDua()).status).toBe("sukses");
+    const u = await db.gDriveJob.findFirstOrThrow({
+      where: { packageId, kind: "berkas_termin", periode: { startsWith: "1|dokumentasi|" }, location: { name: "Desa dua" } },
+      select: { finishedAt: true },
+    });
+    expect(u.finishedAt).toBeTruthy();
+    await db.gDriveJob.deleteMany({ where: { packageId, kind: KIND_FOTO_HARIAN, periode: "2026-07-09" } });
+  });
+
+  it("Isi foto dokumentasi saja: hanya dokumentasi termin itu yang diantre ulang, berkas lain tidak disentuh", async () => {
+    await db.gDriveJob.updateMany({ where: { packageId, kind: "berkas_termin" }, data: { status: "sukses" } });
+    const sebelum = await pekerjaan();
+    const r = await isiDokumentasiTerminAction(undefined, form());
+    expect(r?.success).toMatch(/Foto dokumentasi Termin 1 untuk 2 lokasi sedang diisi/);
+    expect(tertunda).toHaveLength(1);
+    const sesudah = await pekerjaan();
+    expect(sesudah.map((x) => x.refKey).sort()).toEqual(sebelum.map((x) => x.refKey).sort());
+    for (const x of sesudah) {
+      expect(x.status).toBe(x.periode.startsWith("1|dokumentasi|") ? "menunggu" : "sukses");
+    }
+    expect(await db.auditLog.findFirst({ where: { action: "penagihan.isi_dokumentasi", resourceId: packageId } })).toBeTruthy();
+
+    peran = "exec_viewer";
+    expect((await isiDokumentasiTerminAction(undefined, form()))?.error).toBe("Tidak berhak.");
   });
 });
