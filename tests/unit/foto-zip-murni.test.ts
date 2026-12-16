@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import {
+  bagianNamaZip,
+  ekstensiFoto,
+  namaFolderLokasi,
+  namaFotoZip,
+  pilihFotoTerakhir,
+  waktuNamaFoto,
+} from "@/lib/foto-zip/murni";
+
+/** DECISIONS 823 – ZIP 10 foto terakhir per lokasi. */
+describe("pilihFotoTerakhir", () => {
+  const f = (id: string, exif: string | null, unggah: string) => ({
+    id,
+    exifTakenAt: exif ? new Date(exif) : null,
+    createdAt: new Date(unggah),
+  });
+
+  it("menurut waktu potret bila ada, selain itu waktu unggah; paling baru dulu", () => {
+    const daftar = [
+      f("a", "2026-12-01T01:00:00Z", "2026-12-10T00:00:00Z"), // dikirim belakangan, dipotret lama
+      f("b", null, "2026-12-05T00:00:00Z"),
+      f("c", "2026-12-08T00:00:00Z", "2026-12-08T00:05:00Z"),
+    ];
+    expect(pilihFotoTerakhir(daftar).map((x) => x.id)).toEqual(["c", "b", "a"]);
+  });
+
+  it("paling banyak n; seri waktu: unggah lebih baru dulu, lalu id – urutan tetap", () => {
+    const daftar = Array.from({ length: 14 }, (_, i) => f(`f${String(i).padStart(2, "0")}`, null, `2026-12-${String(i + 1).padStart(2, "0")}T00:00:00Z`));
+    const pilih = pilihFotoTerakhir(daftar);
+    expect(pilih).toHaveLength(10);
+    expect(pilih[0].id).toBe("f13");
+    expect(pilih.at(-1)!.id).toBe("f04");
+    const kembar = [f("y", "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z"), f("x", "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z")];
+    expect(pilihFotoTerakhir(kembar).map((x) => x.id)).toEqual(["x", "y"]);
+    expect(pilihFotoTerakhir(daftar, 3)).toHaveLength(3);
+  });
+});
+
+describe("penamaan di dalam ZIP", () => {
+  it("nama lokasi: karakter terlarang Windows & garis miring diganti; nama sama diberi (2)", () => {
+    const peta = namaFolderLokasi([
+      { id: "1", name: "Kedung/Paksa: Barat?" },
+      { id: "2", name: "Pasar Banggi" },
+      { id: "3", name: "pasar banggi" },
+      { id: "4", name: "   " },
+    ]);
+    expect(peta.get("1")).toBe("Kedung-Paksa- Barat-");
+    expect(peta.get("2")).toBe("Pasar Banggi");
+    expect(peta.get("3")).toBe("pasar banggi (2)");
+    expect(peta.get("4")).toBe("Lokasi");
+  });
+
+  it("titik/spasi di ujung nama dibuang (Windows menolaknya)", () => {
+    expect(bagianNamaZip("Desa Tengah. ", "x")).toBe("Desa Tengah");
+    expect(bagianNamaZip("...", "cadangan")).toBe("cadangan");
+  });
+
+  it("jam WIB, tanpa titik dua", () => {
+    expect(waktuNamaFoto(new Date("2026-12-10T07:05:00Z"))).toBe("2026-12-10 14.05");
+    // Lewat tengah malam WIB = sudah tanggal berikutnya.
+    expect(waktuNamaFoto(new Date("2026-12-10T17:30:00Z"))).toBe("2026-12-11 00.30");
+  });
+
+  it("nama foto: nomor urut, waktu, judul, ekstensi dari kunci berkas", () => {
+    expect(namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: "Pondasi tapak", kunci: "x/y.jpg" })).toBe(
+      "01 – 2026-12-10 14.05 – Pondasi tapak.jpg",
+    );
+    expect(namaFotoZip({ urut: 10, waktu: new Date("2026-12-10T07:05:00Z"), judul: 'Galian "A" / B', kunci: "x/y.WEBP" })).toBe(
+      "10 – 2026-12-10 14.05 – Galian -A- - B.webp",
+    );
+    expect(ekstensiFoto("x/y.jpeg")).toBe("jpg");
+    expect(ekstensiFoto("x/y")).toBe("jpg");
+  });
+});
