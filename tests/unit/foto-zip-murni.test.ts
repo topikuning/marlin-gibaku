@@ -73,6 +73,15 @@ describe("penamaan di dalam ZIP", () => {
     const judul = `${"a".repeat(79)}👷 sisa`;
     const nama = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul, kunci: "x/y.jpg" });
     expect(nama).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}👷.jpg`);
+    // Emoji bertanda warna kulit / gabungan ZWJ dihitung SATU karakter: utuh atau tidak sama sekali.
+    for (const emoji of ["👍🏽", "👨‍👩‍👧"]) {
+      const n = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: `${"a".repeat(79)}${emoji}sisa`, kunci: "x/y.jpg" });
+      expect(n).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}${emoji}.jpg`);
+    }
+    // Titik di ujung potongan dibuang: tidak ada "..jpg".
+    expect(
+      namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: `${"a".repeat(79)}.lanjutan`, kunci: "x/y.jpg" }),
+    ).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}.jpg`);
     expect(ekstensiFoto("x/y.jpeg")).toBe("jpg");
     expect(ekstensiFoto("x/y")).toBe("jpg");
   });

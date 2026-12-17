@@ -71,13 +71,28 @@ export function ekstensiFoto(kunci: string): string {
   return m ? m[1].toLowerCase().replace("jpeg", "jpg") : "jpg";
 }
 
+const PEMECAH_GRAFEM = new Intl.Segmenter("id", { granularity: "grapheme" });
+
+/** `n` karakter terlihat pertama dari `s` – satu emoji gabungan dihitung satu. */
+export function potongGrafem(s: string, n: number): string {
+  let hasil = "";
+  let i = 0;
+  for (const { segment } of PEMECAH_GRAFEM.segment(s)) {
+    if (i++ >= n) break;
+    hasil += segment;
+  }
+  return hasil;
+}
+
 /**
  * "01 – 2026-12-10 14.05 – Pondasi tapak.jpg". Nomor urut di depan supaya
  * penjelajah berkas mengurutkannya sama: 01 = paling baru.
  */
 export function namaFotoZip(input: { urut: number; waktu: Date; judul: string; kunci: string }): string {
-  // Dipotong per KARAKTER, bukan per unit UTF-16: emoji dari papan ketik HP
-  // tidak boleh terbelah jadi karakter rusak di nama berkas.
-  const judul = Array.from(bagianNamaZip(input.judul, "Foto")).slice(0, 80).join("").trim();
+  // Dipotong per KARAKTER YANG TERLIHAT (grafem), bukan per unit UTF-16 atau
+  // code point: emoji dari papan ketik HP (termasuk warna kulit dan emoji
+  // gabungan) tidak boleh terbelah jadi karakter rusak di nama berkas. Titik
+  // atau spasi di ujung potongan dibuang, seperti sebelum dipotong.
+  const judul = potongGrafem(bagianNamaZip(input.judul, "Foto"), 80).replace(/[. ]+$/, "") || "Foto";
   return `${String(input.urut).padStart(2, "0")} – ${waktuNamaFoto(input.waktu)} – ${judul}.${ekstensiFoto(input.kunci)}`;
 }

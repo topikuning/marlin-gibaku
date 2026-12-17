@@ -975,15 +975,23 @@ describe("dokumen kontrak yang sudah ada di Drive KKP", () => {
     await db.document.delete({ where: { id: spk } });
   });
 
-  it("Drive sedang menolak saat berkas aslinya diperiksa: dicoba lagi nanti, TIDAK dibatalkan sebagai 'sudah tidak ada'", async () => {
+  it("Drive sedang menolak saat berkas aslinya diperiksa: ditahan laju dan dicoba lagi, TIDAK dibatalkan sebagai 'sudah tidak ada'", async () => {
     const spk = await dariDrive("SPK 003", "kontrak", "drive-sibuk-1");
-    await antrekanBerkasTermin(packageId, 1, sesi());
-    await jalankanAntreanTermin({ packageId, terminKe: 1 });
-    const j = (await pekerjaan()).find((x) => x.periode.startsWith("1|berkas|") && x.status !== "sukses");
-    expect(j?.status).toBe("menunggu");
-    expect(j?.lastError).not.toMatch(/sudah tidak ada/);
-    expect(pintasan.some((x) => x.targetId === "drive-sibuk-1")).toBe(false);
-    await db.document.delete({ where: { id: spk } });
+    try {
+      await antrekanBerkasTermin(packageId, 1, sesi());
+      const h = await jalankanAntreanTermin({ packageId, terminKe: 1 });
+      // Pekerjaan SPK 003 itu sendiri – kunci pekerjaan berkas memuat id dokumen sumbernya.
+      const j = await db.gDriveJob.findFirstOrThrow({
+        where: { packageId, kind: "berkas_termin", refKey: { contains: spk } },
+        select: { status: true, attempts: true, lastError: true },
+      });
+      // 503 = Google menahan laju: menunggu lagi TANPA menambah percobaan, dan putarannya berhenti.
+      expect(j).toEqual({ status: "menunggu", attempts: 0, lastError: "Backend Error" });
+      expect(h.berhenti).toMatch(/Google menahan laju/);
+      expect(pintasan.some((x) => x.targetId === "drive-sibuk-1")).toBe(false);
+    } finally {
+      await db.document.delete({ where: { id: spk } });
+    }
   });
 });
 
