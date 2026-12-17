@@ -82,6 +82,16 @@ describe("penamaan di dalam ZIP", () => {
     expect(
       namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: `${"a".repeat(79)}.lanjutan`, kunci: "x/y.jpg" }),
     ).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}.jpg`);
+    // Judul penuh emoji keluarga (18 bita sebutir): nama tetap ≤ 255 bita –
+    // batas nama berkas Linux/macOS – dan emojinya utuh.
+    const keluarga = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: "👨‍👩‍👧".repeat(40), kunci: "x/y.jpg" });
+    expect(Buffer.byteLength(keluarga)).toBeLessThanOrEqual(255);
+    expect(keluarga).toMatch(/^01 – 2026-12-10 14\.05 – (👨‍👩‍👧)+\.jpg$/u);
+    // Emoji melewati 120 unit UTF-16 tidak dibelah jadi separuh karakter
+    // (surrogate yatim berubah jadi "�" saat ZIP ditulis).
+    const panjang = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: `a${"😀".repeat(60)}`, kunci: "x/y.jpg" });
+    expect(Buffer.from(panjang, "utf8").toString("utf8")).toBe(panjang);
+    expect(bagianNamaZip(`a${"😀".repeat(60)}`, "x")).toMatch(/^a(😀)+$/u);
     expect(ekstensiFoto("x/y.jpeg")).toBe("jpg");
     expect(ekstensiFoto("x/y")).toBe("jpg");
   });

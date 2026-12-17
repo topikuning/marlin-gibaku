@@ -7,8 +7,6 @@
  * lokasi."*
  */
 
-import { sanitizeSegment } from "@/lib/gdrive/folders";
-
 export const JUMLAH_FOTO_TERAKHIR = 10;
 
 /**
@@ -26,13 +24,51 @@ export function pilihFotoTerakhir<T extends { id: string; exifTakenAt: Date | nu
     .slice(0, n);
 }
 
+const PEMECAH_GRAFEM = new Intl.Segmenter("id", { granularity: "grapheme" });
+const PENYANDI = new TextEncoder();
+
 /**
- * Satu bagian nama di dalam ZIP. Selain garis miring, karakter yang ditolak
+ * Paling banyak `n` karakter TERLIHAT pertama dari `s` (satu emoji gabungan =
+ * satu) dan paling banyak `bita` bita UTF-8. Dipotong hanya di batas grafem,
+ * jadi emoji (termasuk warna kulit dan gabungan ZWJ) tidak pernah terbelah.
+ */
+export function potongGrafem(s: string, n: number, bita = Number.POSITIVE_INFINITY): string {
+  let hasil = "";
+  let i = 0;
+  let b = 0;
+  for (const { segment } of PEMECAH_GRAFEM.segment(s)) {
+    const ukuran = PENYANDI.encode(segment).length;
+    if (i >= n || b + ukuran > bita) break;
+    hasil += segment;
+    i++;
+    b += ukuran;
+  }
+  return hasil;
+}
+
+/**
+ * Batas satu bagian nama: 80 karakter terlihat DAN 160 bita. Nama berkas di
+ * Linux/macOS paling panjang 255 bita, dan satu emoji keluarga sudah 18 bita –
+ * 80 emoji akan membuat ZIP-nya gagal diekstrak. 160 bita menyisakan ruang
+ * untuk nomor, waktu, dan ekstensi.
+ */
+const BATAS_KARAKTER = 80;
+const BATAS_BITA = 160;
+
+/**
+ * Satu bagian nama di dalam ZIP. Garis miring dan karakter yang ditolak
  * Windows (`: * ? " < > |`) diganti – ZIP-nya paling sering dibuka di Windows.
+ * Dipotong SENDIRI per grafem: `sanitizeSegment` memotong per unit UTF-16 dan
+ * bisa membelah emoji. Titik/spasi di ujung dibuang sesudah dipotong (Windows
+ * membuangnya diam-diam saat mengekstrak).
  */
 export function bagianNamaZip(raw: string, cadangan: string): string {
-  const s = sanitizeSegment(raw.replace(/[:*?"<>|]/g, "-"))?.replace(/[. ]+$/, "");
-  return s || cadangan;
+  const bersih = raw
+    .replace(/[/\\:*?"<>|]/g, "-")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return potongGrafem(bersih, BATAS_KARAKTER, BATAS_BITA).replace(/[. ]+$/, "") || cadangan;
 }
 
 /** Nama folder tiap lokasi; nama yang sama (setelah dibersihkan) diberi " (2)", " (3)". */
@@ -71,28 +107,13 @@ export function ekstensiFoto(kunci: string): string {
   return m ? m[1].toLowerCase().replace("jpeg", "jpg") : "jpg";
 }
 
-const PEMECAH_GRAFEM = new Intl.Segmenter("id", { granularity: "grapheme" });
-
-/** `n` karakter terlihat pertama dari `s` – satu emoji gabungan dihitung satu. */
-export function potongGrafem(s: string, n: number): string {
-  let hasil = "";
-  let i = 0;
-  for (const { segment } of PEMECAH_GRAFEM.segment(s)) {
-    if (i++ >= n) break;
-    hasil += segment;
-  }
-  return hasil;
-}
-
 /**
  * "01 – 2026-12-10 14.05 – Pondasi tapak.jpg". Nomor urut di depan supaya
  * penjelajah berkas mengurutkannya sama: 01 = paling baru.
  */
 export function namaFotoZip(input: { urut: number; waktu: Date; judul: string; kunci: string }): string {
-  // Dipotong per KARAKTER YANG TERLIHAT (grafem), bukan per unit UTF-16 atau
-  // code point: emoji dari papan ketik HP (termasuk warna kulit dan emoji
-  // gabungan) tidak boleh terbelah jadi karakter rusak di nama berkas. Titik
-  // atau spasi di ujung potongan dibuang, seperti sebelum dipotong.
-  const judul = potongGrafem(bagianNamaZip(input.judul, "Foto"), 80).replace(/[. ]+$/, "") || "Foto";
+  // Judul dipotong per grafem dengan batas karakter DAN bita (`bagianNamaZip`):
+  // emoji dari papan ketik HP tidak terbelah, dan nama tetap muat 255 bita.
+  const judul = bagianNamaZip(input.judul, "Foto");
   return `${String(input.urut).padStart(2, "0")} – ${waktuNamaFoto(input.waktu)} – ${judul}.${ekstensiFoto(input.kunci)}`;
 }
