@@ -7,8 +7,6 @@
  * lokasi."*
  */
 
-import { sanitizeSegment } from "@/lib/gdrive/folders";
-
 export const JUMLAH_FOTO_TERAKHIR = 10;
 
 /**
@@ -26,13 +24,56 @@ export function pilihFotoTerakhir<T extends { id: string; exifTakenAt: Date | nu
     .slice(0, n);
 }
 
+const PEMECAH_GRAFEM = new Intl.Segmenter("id", { granularity: "grapheme" });
+const PENYANDI = new TextEncoder();
+
 /**
- * Satu bagian nama di dalam ZIP. Selain garis miring, karakter yang ditolak
+ * Paling banyak `n` karakter TERLIHAT pertama dari `s` (satu emoji gabungan =
+ * satu) dan paling banyak `bita` bita UTF-8. Dipotong hanya di batas grafem,
+ * jadi emoji (termasuk warna kulit dan gabungan ZWJ) tidak pernah terbelah.
+ */
+export function potongGrafem(s: string, n: number, bita = Number.POSITIVE_INFINITY): string {
+  let hasil = "";
+  let i = 0;
+  let b = 0;
+  for (const { segment } of PEMECAH_GRAFEM.segment(s)) {
+    const ukuran = PENYANDI.encode(segment).length;
+    if (i >= n || b + ukuran > bita) break;
+    hasil += segment;
+    i++;
+    b += ukuran;
+  }
+  return hasil;
+}
+
+/**
+ * Batas satu bagian nama: 80 karakter terlihat DAN 160 bita. Nama berkas di
+ * Linux/macOS paling panjang 255 bita, dan satu emoji keluarga sudah 18 bita –
+ * 80 emoji akan membuat ZIP-nya gagal diekstrak. 160 bita menyisakan ruang
+ * untuk nomor, waktu, dan ekstensi.
+ */
+const BATAS_KARAKTER = 80;
+const BATAS_BITA = 160;
+
+/**
+ * Satu bagian nama di dalam ZIP. Garis miring dan karakter yang ditolak
  * Windows (`: * ? " < > |`) diganti – ZIP-nya paling sering dibuka di Windows.
+ * Dipotong SENDIRI per grafem: `sanitizeSegment` memotong per unit UTF-16 dan
+ * bisa membelah emoji. Titik/spasi di ujung dibuang sesudah dipotong (Windows
+ * membuangnya diam-diam saat mengekstrak).
  */
 export function bagianNamaZip(raw: string, cadangan: string): string {
-  const s = sanitizeSegment(raw.replace(/[:*?"<>|]/g, "-"))?.replace(/[. ]+$/, "");
-  return s || cadangan;
+  const bersih = raw
+    .replace(/[/\\:*?"<>|]/g, "-")
+    // Spasi dulu, baru karakter kendali: ganti baris dan tab (sering ada di
+    // uraian RAB dari Excel) jadi spasi, bukan dihapus sampai kata menempel.
+    .replace(/\s+/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim();
+  const s = potongGrafem(bersih, BATAS_KARAKTER, BATAS_BITA).replace(/[. ]+$/, "");
+  // Nama perangkat Windows (CON, NUL, AUX, COM1…) tidak bisa jadi nama folder
+  // atau berkas di sana, juga bila diikuti titik ("Nul.Barat"): diberi "_".
+  return s.replace(/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\.|$)/i, "$1_") || cadangan;
 }
 
 /** Nama folder tiap lokasi; nama yang sama (setelah dibersihkan) diberi " (2)", " (3)". */
@@ -76,6 +117,8 @@ export function ekstensiFoto(kunci: string): string {
  * penjelajah berkas mengurutkannya sama: 01 = paling baru.
  */
 export function namaFotoZip(input: { urut: number; waktu: Date; judul: string; kunci: string }): string {
-  const judul = bagianNamaZip(input.judul, "Foto").slice(0, 80).trim();
+  // Judul dipotong per grafem dengan batas karakter DAN bita (`bagianNamaZip`):
+  // emoji dari papan ketik HP tidak terbelah, dan nama tetap muat 255 bita.
+  const judul = bagianNamaZip(input.judul, "Foto");
   return `${String(input.urut).padStart(2, "0")} – ${waktuNamaFoto(input.waktu)} – ${judul}.${ekstensiFoto(input.kunci)}`;
 }

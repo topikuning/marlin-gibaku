@@ -183,6 +183,74 @@ describe("susunZipFotoTerakhir", () => {
     });
   });
 
+  it("foto tanpa waktu potret tetap ikut walau sesudahnya diunggah 41 foto lama (berwaktu potret lebih tua)", async () => {
+    const p3 = await db.package.create({ data: { orgId: admin.orgId, name: `Paket ramai ${suffix}`, stage: "pelaksanaan" } });
+    const l = await db.location.create({
+      data: { packageId: p3.id, name: "Desa Ramai", slug: `desa-ramai-${suffix}`, village: "D", regency: "K", province: "P", isActive: true },
+    });
+    const keg = await db.fieldActivity.create({
+      data: { locationId: l.id, activityDate: new Date("2026-12-10T00:00:00Z"), type: "rapat", title: "Rapat", createdById: admin.id },
+    });
+    await db.photo.create({
+      data: { activityId: keg.id, r2Key: `uji/${suffix}/ramai/baru.jpg`, sha256: `${suffix}-ramai-baru`, bytes: 10, createdAt: new Date("2026-12-10T00:00:00Z") },
+    });
+    // Dokumentasi lama diunggah belakangan: unggahnya lebih baru, potretnya November.
+    await db.photo.createMany({
+      data: Array.from({ length: 41 }, (_, i) => ({
+        activityId: keg.id,
+        r2Key: `uji/${suffix}/ramai/lama-${i}.jpg`,
+        sha256: `${suffix}-ramai-${i}`,
+        bytes: 10,
+        createdAt: new Date(Date.UTC(2026, 11, 11, 0, i)),
+        exifTakenAt: new Date(Date.UTC(2026, 10, 1, i)),
+      })),
+    });
+    const r = await susunZipFotoTerakhir(p3.id, admin);
+    if (!r.ok) throw new Error(r.error);
+    const { zip, berkas } = await bukaZip(r.buffer);
+    expect(berkas).toHaveLength(10);
+    expect(await zip.file(berkas[0])!.async("string")).toBe(`foto:uji/${suffix}/ramai/baru.jpg`);
+    // Sisanya 9 foto lama dengan waktu potret paling baru (jam 40 s.d. 32).
+    expect(await zip.file(berkas[1])!.async("string")).toBe(`foto:uji/${suffix}/ramai/lama-40.jpg`);
+    expect(await zip.file(berkas[9])!.async("string")).toBe(`foto:uji/${suffix}/ramai/lama-32.jpg`);
+  });
+
+  it("lokasi yang pencabutannya diarsipkan tidak ikut, kecuali bagi yang berhak melihat arsip", async () => {
+    const p4 = await db.package.create({ data: { orgId: admin.orgId, name: `Paket cabut ${suffix}`, stage: "pelaksanaan" } });
+    for (const nama of ["Desa Dicabut", "Desa Tetap"]) {
+      const l = await db.location.create({
+        data: { packageId: p4.id, name: nama, slug: `${nama.toLowerCase().replace(" ", "-")}-${suffix}`, village: "D", regency: "K", province: "P", isActive: true },
+      });
+      const keg = await db.fieldActivity.create({
+        data: { locationId: l.id, activityDate: new Date("2026-12-05T00:00:00Z"), type: "rapat", title: "Rapat", createdById: admin.id },
+      });
+      await db.photo.create({ data: { activityId: keg.id, r2Key: `uji/${suffix}/${l.slug}.jpg`, sha256: `${suffix}-${l.slug}`, bytes: 10 } });
+      if (nama === "Desa Dicabut") {
+        await db.locationScopeChange.create({
+          data: {
+            locationId: l.id,
+            packageId: p4.id,
+            kind: "cabut",
+            status: "aktif",
+            effectiveDate: new Date("2026-12-01T00:00:00Z"),
+            reason: "Dicabut adendum",
+            archivedAt: new Date(),
+          },
+        });
+      }
+    }
+    const direktur = (await db.user.create({
+      data: { orgId: admin.orgId, username: `pd-${suffix}`, fullName: "PD", passwordHash: "x", role: "program_director", mustChangePassword: false },
+    })) as unknown as SessionUser;
+    const folder = async (u: SessionUser) => {
+      const r = await susunZipFotoTerakhir(p4.id, u);
+      if (!r.ok) throw new Error(r.error);
+      return [...new Set((await bukaZip(r.buffer)).berkas.map((b) => b.split("/")[0]))];
+    };
+    expect(await folder(direktur)).toEqual(["Desa Tetap"]);
+    expect(await folder(admin)).toEqual(["Desa Dicabut", "Desa Tetap"]);
+  });
+
   it("paket di luar jangkauan: tidak ditemukan", async () => {
     const lain = await db.organization.create({ data: { name: `Org lain ${suffix}`, slug: `lain-${suffix}` } });
     const orang = { ...admin, orgId: lain.id } as SessionUser;

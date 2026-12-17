@@ -56,6 +56,21 @@ describe("penamaan di dalam ZIP", () => {
     expect(bagianNamaZip("...", "cadangan")).toBe("cadangan");
   });
 
+  it("ganti baris dan tab jadi spasi, kata tidak menempel (uraian RAB dari Excel)", () => {
+    expect(bagianNamaZip("Pondasi\ntapak\r\nbeton\tK-225", "x")).toBe("Pondasi tapak beton K-225");
+    expect(bagianNamaZip("Galian\u0007tanah", "x")).toBe("Galiantanah");
+  });
+
+  it("nama perangkat Windows (CON, NUL, AUX, COM1…) diberi garis bawah, nama biasa tidak", () => {
+    expect(namaFolderLokasi([{ id: "1", name: "Aux" }]).get("1")).toBe("Aux_");
+    expect(bagianNamaZip("CON", "x")).toBe("CON_");
+    expect(bagianNamaZip("com1", "x")).toBe("com1_");
+    expect(bagianNamaZip("Nul.Barat", "x")).toBe("Nul_.Barat");
+    expect(bagianNamaZip("Console", "x")).toBe("Console");
+    expect(bagianNamaZip("COM10", "x")).toBe("COM10");
+    expect(bagianNamaZip("Desa Con", "x")).toBe("Desa Con");
+  });
+
   it("jam WIB, tanpa titik dua", () => {
     expect(waktuNamaFoto(new Date("2026-12-10T07:05:00Z"))).toBe("2026-12-10 14.05");
     // Lewat tengah malam WIB = sudah tanggal berikutnya.
@@ -69,6 +84,29 @@ describe("penamaan di dalam ZIP", () => {
     expect(namaFotoZip({ urut: 10, waktu: new Date("2026-12-10T07:05:00Z"), judul: 'Galian "A" / B', kunci: "x/y.WEBP" })).toBe(
       "10 – 2026-12-10 14.05 – Galian -A- - B.webp",
     );
+    // Judul panjang berakhir emoji di batas potong: emojinya utuh, tidak terbelah.
+    const judul = `${"a".repeat(79)}👷 sisa`;
+    const nama = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul, kunci: "x/y.jpg" });
+    expect(nama).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}👷.jpg`);
+    // Emoji bertanda warna kulit / gabungan ZWJ dihitung SATU karakter: utuh atau tidak sama sekali.
+    for (const emoji of ["👍🏽", "👨‍👩‍👧"]) {
+      const n = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: `${"a".repeat(79)}${emoji}sisa`, kunci: "x/y.jpg" });
+      expect(n).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}${emoji}.jpg`);
+    }
+    // Titik di ujung potongan dibuang: tidak ada "..jpg".
+    expect(
+      namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: `${"a".repeat(79)}.lanjutan`, kunci: "x/y.jpg" }),
+    ).toBe(`01 – 2026-12-10 14.05 – ${"a".repeat(79)}.jpg`);
+    // Judul penuh emoji keluarga (18 bita sebutir): nama tetap ≤ 255 bita –
+    // batas nama berkas Linux/macOS – dan emojinya utuh.
+    const keluarga = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: "👨‍👩‍👧".repeat(40), kunci: "x/y.jpg" });
+    expect(Buffer.byteLength(keluarga)).toBeLessThanOrEqual(255);
+    expect(keluarga).toMatch(/^01 – 2026-12-10 14\.05 – (👨‍👩‍👧)+\.jpg$/u);
+    // Emoji melewati 120 unit UTF-16 tidak dibelah jadi separuh karakter
+    // (surrogate yatim berubah jadi "�" saat ZIP ditulis).
+    const panjang = namaFotoZip({ urut: 1, waktu: new Date("2026-12-10T07:05:00Z"), judul: `a${"😀".repeat(60)}`, kunci: "x/y.jpg" });
+    expect(Buffer.from(panjang, "utf8").toString("utf8")).toBe(panjang);
+    expect(bagianNamaZip(`a${"😀".repeat(60)}`, "x")).toMatch(/^a(😀)+$/u);
     expect(ekstensiFoto("x/y.jpeg")).toBe("jpg");
     expect(ekstensiFoto("x/y")).toBe("jpg");
   });

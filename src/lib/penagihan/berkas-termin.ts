@@ -562,13 +562,31 @@ export async function jalankanPekerjaanTermin(
     opts.baseUrl,
   );
   if ("batal" in berkas || "tunda" in berkas) return berkas;
-  // Pintasan ke berkas yang sudah tidak ada menunjuk ke kekosongan.
-  if ("pintasan" in berkas && !(await metaBerkas(berkas.pintasan.targetId).catch(() => null))) {
-    return {
-      batal:
-        `Berkas aslinya di Drive KKP ("${berkas.pintasan.fileName}") sudah tidak ada atau ada di Sampah. ` +
-        `Tarik ulang dari Drive, lalu tekan Siapkan berkas lagi.`,
-    };
+  // Pintasan ke berkas yang sudah tidak ada menunjuk ke kekosongan. Hanya
+  // "tidak ada" (404) atau "di Sampah" yang membatalkan. Galat lain (Google
+  // menahan laju, jaringan) dikembalikan BERSAMA status HTTP-nya, supaya
+  // antrean mengenalinya sebagai laju: putaran berhenti dan Retry-After
+  // dihormati, bukan dihitung sebagai percobaan gagal.
+  if ("pintasan" in berkas) {
+    let asli: Awaited<ReturnType<typeof metaBerkas>>;
+    try {
+      asli = await metaBerkas(berkas.pintasan.targetId);
+    } catch (err) {
+      return {
+        ringkas: `${labelPekerjaanTermin(p)}: berkas aslinya di Drive KKP belum bisa diperiksa.`,
+        outcomes: [],
+        berkas: 0,
+        skipped: 0,
+        galat: galatDrive(err, "Berkas asli di Drive KKP gagal diperiksa."),
+      };
+    }
+    if (!asli) {
+      return {
+        batal:
+          `Berkas aslinya di Drive KKP ("${berkas.pintasan.fileName}") sudah tidak ada atau ada di Sampah. ` +
+          `Tarik ulang dari Drive, lalu tekan Siapkan berkas lagi.`,
+      };
+    }
   }
 
   let akar: string;
