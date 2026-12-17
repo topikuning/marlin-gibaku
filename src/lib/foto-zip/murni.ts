@@ -65,8 +65,10 @@ const BATAS_BITA = 160;
 export function bagianNamaZip(raw: string, cadangan: string): string {
   const bersih = raw
     .replace(/[/\\:*?"<>|]/g, "-")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+    // Spasi dulu, baru karakter kendali: ganti baris dan tab (sering ada di
+    // uraian RAB dari Excel) jadi spasi, bukan dihapus sampai kata menempel.
     .replace(/\s+/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim();
   return potongGrafem(bersih, BATAS_KARAKTER, BATAS_BITA).replace(/[. ]+$/, "") || cadangan;
 }

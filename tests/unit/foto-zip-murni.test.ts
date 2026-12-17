@@ -56,6 +56,11 @@ describe("penamaan di dalam ZIP", () => {
     expect(bagianNamaZip("...", "cadangan")).toBe("cadangan");
   });
 
+  it("ganti baris dan tab jadi spasi, kata tidak menempel (uraian RAB dari Excel)", () => {
+    expect(bagianNamaZip("Pondasi\ntapak\r\nbeton\tK-225", "x")).toBe("Pondasi tapak beton K-225");
+    expect(bagianNamaZip("Galian\u0007tanah", "x")).toBe("Galiantanah");
+  });
+
   it("jam WIB, tanpa titik dua", () => {
     expect(waktuNamaFoto(new Date("2026-12-10T07:05:00Z"))).toBe("2026-12-10 14.05");
     // Lewat tengah malam WIB = sudah tanggal berikutnya.
