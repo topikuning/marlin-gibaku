@@ -61,6 +61,16 @@ describe("penamaan di dalam ZIP", () => {
     expect(bagianNamaZip("Galian\u0007tanah", "x")).toBe("Galiantanah");
   });
 
+  it("nama perangkat Windows (CON, NUL, AUX, COM1…) diberi garis bawah, nama biasa tidak", () => {
+    expect(namaFolderLokasi([{ id: "1", name: "Aux" }]).get("1")).toBe("Aux_");
+    expect(bagianNamaZip("CON", "x")).toBe("CON_");
+    expect(bagianNamaZip("com1", "x")).toBe("com1_");
+    expect(bagianNamaZip("Nul.Barat", "x")).toBe("Nul_.Barat");
+    expect(bagianNamaZip("Console", "x")).toBe("Console");
+    expect(bagianNamaZip("COM10", "x")).toBe("COM10");
+    expect(bagianNamaZip("Desa Con", "x")).toBe("Desa Con");
+  });
+
   it("jam WIB, tanpa titik dua", () => {
     expect(waktuNamaFoto(new Date("2026-12-10T07:05:00Z"))).toBe("2026-12-10 14.05");
     // Lewat tengah malam WIB = sudah tanggal berikutnya.

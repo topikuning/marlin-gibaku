@@ -70,7 +70,10 @@ export function bagianNamaZip(raw: string, cadangan: string): string {
     .replace(/\s+/g, " ")
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim();
-  return potongGrafem(bersih, BATAS_KARAKTER, BATAS_BITA).replace(/[. ]+$/, "") || cadangan;
+  const s = potongGrafem(bersih, BATAS_KARAKTER, BATAS_BITA).replace(/[. ]+$/, "");
+  // Nama perangkat Windows (CON, NUL, AUX, COM1…) tidak bisa jadi nama folder
+  // atau berkas di sana, juga bila diikuti titik ("Nul.Barat"): diberi "_".
+  return s.replace(/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\.|$)/i, "$1_") || cadangan;
 }
 
 /** Nama folder tiap lokasi; nama yang sama (setelah dibersihkan) diberi " (2)", " (3)". */
