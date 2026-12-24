@@ -33,6 +33,10 @@
 #     karena Prisma mendukung banyak basis data; proyek ini PostgreSQL, jadi berkas
 #     itu tidak pernah dimuat saat berjalan — tapi gerbang audit tidak tahu itu, dan
 #     kerentanan yang menganggur tetap kerentanan.
+#     Dinaikkan 3.23.1 → 3.25.0 pada 2026-12-24: GHSA-f763-mv98-7rv9 (SQL injection
+#     di mode NO_BACKSLASH_ESCAPES, high, <=3.24.6). 3.25.0 = rilis pertama yang
+#     memuat perbaikannya (changelog: "escape values for the session's
+#     NO_BACKSLASH_ESCAPES SQL mode"); minor, sudah 25 hari.
 overrides:
   sharp: 0.35.5
   fast-uri@3: 3.1.8
@@ -46,7 +50,7 @@ overrides:
   # Tambalan audit 2026-09-14: mysql2 decompression DoS; Hono path traversal;
   # Valibot inherited keys; UUID buffer bounds (v11 masih mendukung require);
   # js-yaml merge-sequence DoS. Bukti kompatibilitas ada di laporan audit.
-  mysql2: 3.23.1
+  mysql2: 3.25.0
   hono: 4.13.5
   '@hono/node-server': 1.19.15
   js-yaml@4: 4.3.2

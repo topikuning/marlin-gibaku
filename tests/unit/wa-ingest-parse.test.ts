@@ -645,3 +645,114 @@ describe("lampiran lintas engine", () => {
     expect(m!.mediaUrl).toBe("https://waha.local/api/files/a.pdf");
   });
 });
+
+/**
+ * Teks dan waktu pesan dari bentuk MENTAH Baileys (engine NOWEB).
+ *
+ * Sebelum perbaikan ini teks hanya dibaca dari `body`/`caption` dan waktu dari
+ * `timestamp`/`_data.t` (WEBJS). Payload NOWEB yang membawa keduanya hanya di
+ * `_data.message` / `_data.messageTimestamp` tersimpan tanpa teks dan bertanggal
+ * 1 Januari 1970 – jatuh di luar rentang ringkasan chat harian mana pun.
+ */
+describe("teks & waktu dari bentuk MENTAH NOWEB", () => {
+  const DITERIMA = new Date("2026-12-24T03:15:00.000Z");
+  const mentah = (data: Record<string, unknown>, atas: Record<string, unknown> = {}) => ({
+    event: "message",
+    payload: { id: "n1", from: "120363000@g.us", participant: "6281234757999@s.whatsapp.net", ...atas, _data: data },
+  });
+
+  it("teks hanya di _data.message.conversation", () => {
+    const m = parseWaEvent(mentah({ message: { conversation: "Pengecoran selesai jam 3" } }), DITERIMA);
+    expect(m!.body).toBe("Pengecoran selesai jam 3");
+  });
+
+  it("teks hanya di extendedTextMessage.text (pesan ber-mention/balasan)", () => {
+    const m = parseWaEvent(
+      mentah({ message: { extendedTextMessage: { text: "@marlin progres hari ini?", contextInfo: {} } } }),
+      DITERIMA,
+    );
+    expect(m!.body).toBe("@marlin progres hari ini?");
+  });
+
+  it("keterangan foto di imageMessage.caption", () => {
+    const m = parseWaEvent(mentah({ message: { imageMessage: { mimetype: "image/jpeg", caption: "Bekisting kolom" } } }), DITERIMA);
+    expect(m!.body).toBe("Bekisting kolom");
+  });
+
+  it("keterangan PDF yang terbungkus documentWithCaptionMessage", () => {
+    const m = parseWaEvent(
+      mentah({
+        message: {
+          documentWithCaptionMessage: {
+            message: { documentMessage: { mimetype: "application/pdf", fileName: "MC-3.pdf", caption: "MC minggu 3" } },
+          },
+        },
+      }),
+      DITERIMA,
+    );
+    expect(m!.body).toBe("MC minggu 3");
+  });
+
+  it("pesan sementara (grup dengan pesan sementara menyala) dibuka bungkusnya", () => {
+    const m = parseWaEvent(
+      mentah({ message: { ephemeralMessage: { message: { extendedTextMessage: { text: "Material semen datang" } } } } }),
+      DITERIMA,
+    );
+    expect(m!.body).toBe("Material semen datang");
+  });
+
+  it("bentuk mentah di permukaan payload (payload.message, tanpa _data)", () => {
+    const m = parseWaEvent(
+      { event: "message", payload: { key: { remoteJid: "120363000@g.us", id: "k1" }, message: { conversation: "hadir 12 orang" } } },
+      DITERIMA,
+    );
+    expect(m!.body).toBe("hadir 12 orang");
+  });
+
+  it("body di permukaan tetap menang atas bentuk mentah", () => {
+    const m = parseWaEvent(mentah({ message: { conversation: "mentah" } }, { body: "rapi" }), DITERIMA);
+    expect(m!.body).toBe("rapi");
+  });
+
+  it("_data.body WEBJS (thumbnail base64 pada gambar) TIDAK dibaca sebagai teks", () => {
+    const m = parseWaEvent(mentah({ type: "image", body: "/9j/4AAQSkZJRgABAQAAAQABAAD" }, { type: "image" }), DITERIMA);
+    expect(m!.body).toBe("");
+  });
+
+  it("waktu dari _data.messageTimestamp (angka detik)", () => {
+    const m = parseWaEvent(mentah({ messageTimestamp: 1_690_000_000 }), DITERIMA);
+    expect(m!.timestamp.toISOString()).toBe("2023-07-22T04:26:40.000Z");
+  });
+
+  it("waktu berupa teks angka", () => {
+    const m = parseWaEvent(mentah({ messageTimestamp: "1690000000" }), DITERIMA);
+    expect(m!.timestamp.toISOString()).toBe("2023-07-22T04:26:40.000Z");
+  });
+
+  it("waktu berbentuk Long Baileys { low, high }", () => {
+    const m = parseWaEvent(mentah({ messageTimestamp: { low: 1_690_000_000, high: 0, unsigned: true } }), DITERIMA);
+    expect(m!.timestamp.toISOString()).toBe("2023-07-22T04:26:40.000Z");
+  });
+
+  it("waktu dalam milidetik tidak dikira tahun 55.000-an", () => {
+    const m = parseWaEvent(mentah({}, { timestamp: 1_690_000_000_000 }), DITERIMA);
+    expect(m!.timestamp.toISOString()).toBe("2023-07-22T04:26:40.000Z");
+  });
+
+  it("tanpa waktu sama sekali → jam diterima, BUKAN 1970", () => {
+    const m = parseWaEvent(mentah({ message: { conversation: "hai" } }), DITERIMA);
+    expect(m!.timestamp.toISOString()).toBe(DITERIMA.toISOString());
+  });
+
+  it("waktu 0 dianggap tidak ada", () => {
+    const m = parseWaEvent(mentah({}, { timestamp: 0 }), DITERIMA);
+    expect(m!.timestamp.toISOString()).toBe(DITERIMA.toISOString());
+  });
+
+  it("timestamp di permukaan tetap menang; _data.t WEBJS tetap terbaca", () => {
+    const atas = parseWaEvent(mentah({ messageTimestamp: 1 }, { timestamp: 1_690_000_000 }), DITERIMA);
+    expect(atas!.timestamp.toISOString()).toBe("2023-07-22T04:26:40.000Z");
+    const webjs = parseWaEvent(mentah({ t: 1_690_000_000 }), DITERIMA);
+    expect(webjs!.timestamp.toISOString()).toBe("2023-07-22T04:26:40.000Z");
+  });
+});

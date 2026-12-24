@@ -94,6 +94,7 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 824 | 2026-12-24 | Teks dan waktu pesan WhatsApp dibaca juga dari bentuk mentah NOWEB (`conversation`, `extendedTextMessage`, keterangan, pembungkus pesan sementara; `messageTimestamp` angka/teks/Long, milidetik); tanpa waktu sama sekali → jam diterima, bukan 1970 yang menghilangkan pesan dari ringkasan harian |
 | 823 | 2026-12-16 | Unduh ZIP 10 foto terakhir per lokasi dari kartu "Lokasi paket": satu folder per lokasi aktif yang boleh dilihat, foto laporan/kegiatan apa pun statusnya (versi ber-cap, urut waktu potret), yang terlewat disebut di Catatan.txt |
 | 822 | 2026-12-16 | Foto dokumentasi termin sekali klik: foto laporan harian rentang termin APA PUN statusnya, yang belum di Drive diunggah dulu (dokumentasi ditunda sampai fotonya naik); surat yang kurang data tidak lagi menghentikan berkas lain (ubah 724); tombol "Isi foto dokumentasi saja"; PDF harian termin tetap final saja |
 | 821 | 2026-12-15 | Tombol "Unggah semua foto dokumentasi" (laci Folder Drive paket): foto semua laporan harian, APA PUN statusnya, naik ke folder Foto harian + shortcut 6. DOKUMENTASI per bangunan; PDF tidak ikut; yang sudah tepat dilewati, berkas usang milik MARLIN dibuang; jalur 666/termin tetap final saja |
