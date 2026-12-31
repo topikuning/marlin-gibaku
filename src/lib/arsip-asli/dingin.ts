@@ -283,12 +283,30 @@ export async function statusDingin(s: SetelanDingin): Promise<StatusDingin> {
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`status arsip gagal (${res.status})`);
-  const j = (await res.json()) as Record<string, unknown>;
-  const angka = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  return bacaStatusDingin(await res.json());
+}
+
+/**
+ * Badan `/v1/status` → angka byte. MURNI, supaya bisa diuji tanpa jaringan.
+ *
+ * Angka boleh datang sebagai `number` ATAU teks berisi digit saja. Gateway
+ * produksi (`marlin-original-storage`) mengirim teks – byte disk bisa melewati
+ * 2^53 – dan versi pertama fungsi ini hanya menerima `number`, sehingga sisa
+ * disk selalu terbaca "tidak diketahui" dan peringatan disk tidak pernah bisa
+ * berbunyi. Ketahuan saat disk Lenovo tinggal 15 GB berhari-hari tanpa satu
+ * peringatan pun (DECISIONS 825).
+ */
+export function bacaStatusDingin(j: unknown): StatusDingin {
+  const o = j && typeof j === "object" ? (j as Record<string, unknown>) : {};
+  const angka = (v: unknown): number | null => {
+    if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+    if (typeof v === "string" && /^\d+$/.test(v.trim())) return Number(v.trim());
+    return null;
+  };
   return {
-    freeBytes: angka(j.freeBytes),
-    totalBytes: angka(j.totalBytes),
-    minFreeBytes: angka(j.minFreeBytes),
+    freeBytes: angka(o.freeBytes),
+    totalBytes: angka(o.totalBytes),
+    minFreeBytes: angka(o.minFreeBytes),
   };
 }
 

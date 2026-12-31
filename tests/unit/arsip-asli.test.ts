@@ -22,7 +22,7 @@ process.env.APP_ENV ??= "test";
 process.env.SESSION_SECRET ??= "test-secret-0123456789abcdef-0123456789abcdef";
 process.env.DATABASE_URL ??= "postgresql://marlin:marlin@localhost:5432/marlin_dev";
 
-const { jalurDingin } = await import("@/lib/arsip-asli/dingin");
+const { jalurDingin, bacaStatusDingin } = await import("@/lib/arsip-asli/dingin");
 const { ARSIP_AKTIF_DEFAULT, ARSIP_TENGGANG_DEFAULT } = await import("@/lib/arsip-asli/setelan");
 
 const antrean = readFileSync(new URL("../../src/lib/arsip-asli/antrean.ts", import.meta.url), "utf8");
@@ -176,6 +176,46 @@ describe("tidak membangun yang kedua", () => {
     for (const f of semuaFetch) {
       expect(f, `fetch tanpa header otentikasi:\n${f}`).toMatch(/headers: kepala(Access)?\(s/);
     }
+  });
+});
+
+// Kejadian 2026-12-31: disk Lenovo tinggal 15 GB berhari-hari, tapi peringatan
+// "disk menipis" tidak pernah berbunyi. Gateway `marlin-original-storage`
+// mengirim angka byte sebagai TEKS (lewat 2^53 aman sebagai string), dan MARLIN
+// hanya menerima `number` – jadi sisa disk selalu terbaca "tidak diketahui".
+describe("status gateway dibaca walau angkanya dikirim sebagai teks (DECISIONS 825)", () => {
+  it("jawaban gateway produksi apa adanya", () => {
+    const j = {
+      ok: true,
+      freeBytes: "116928532480",
+      totalBytes: "241556135936",
+      maxObjectBytes: 33554432,
+      minFreeBytes: "21474836480",
+    };
+    expect(bacaStatusDingin(j)).toEqual({
+      freeBytes: 116928532480,
+      totalBytes: 241556135936,
+      minFreeBytes: 21474836480,
+    });
+  });
+
+  it("angka biasa tetap terbaca (penerima di repo ini)", () => {
+    expect(bacaStatusDingin({ freeBytes: 5, totalBytes: 10, minFreeBytes: 2 })).toEqual({
+      freeBytes: 5,
+      totalBytes: 10,
+      minFreeBytes: 2,
+    });
+  });
+
+  it("yang bukan angka byte jadi null, bukan 0 – 0 di layar terbaca penuh", () => {
+    for (const v of ["", "abc", "-5", "12abc", "1e9", null, undefined, true, {}, -1, Number.NaN]) {
+      expect(bacaStatusDingin({ freeBytes: v }).freeBytes, `nilai ${String(v)}`).toBeNull();
+    }
+  });
+
+  it("badan yang bukan objek tidak meledak", () => {
+    expect(bacaStatusDingin(null)).toEqual({ freeBytes: null, totalBytes: null, minFreeBytes: null });
+    expect(bacaStatusDingin("ok")).toEqual({ freeBytes: null, totalBytes: null, minFreeBytes: null });
   });
 });
 
