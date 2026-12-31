@@ -94,6 +94,7 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 826 | 2026-12-31 | Server WAHA pindah: berkas media WhatsApp diambil dari URL server di Sistem (bukan host `media.url` yang bisa `localhost:3000`/alamat lama), API key hanya ke server itu; saran galat koneksi menurut jenis alamat (tidak lagi selalu "pakai Railway internal"); halaman login Cloudflare Access/HTML dikenali, bukan galat parse atau "foto" palsu; `WAHA_SETUP.md` §3a langkah pindah server |
 | 825 | 2026-12-31 | Peringatan arsip dingin menyebut "disk mesin arsip penuh" apa adanya (galat 507/509, atau sisa < `minFreeBytes` gateway dari `/v1/status`) dan tidak lagi menyuruh memeriksa Tunnel/penjadwal; "menipis" berbunyi di bawah max(20 GB, batas gateway + 10 GB), bukan tepat saat arsip mulai menolak; angka `/v1/status` yang dikirim gateway sebagai teks kini terbaca (dulu selalu "tidak diketahui", pagar disk pemindahan berkas lama ikut buta) |
 | 824 | 2026-12-24 | Teks dan waktu pesan WhatsApp dibaca juga dari bentuk mentah NOWEB (`conversation`, `extendedTextMessage`, keterangan, pembungkus pesan sementara; `messageTimestamp` angka/teks/Long, milidetik); tanpa waktu sama sekali → jam diterima, bukan 1970 yang menghilangkan pesan dari ringkasan harian |
 | 823 | 2026-12-16 | Unduh ZIP 10 foto terakhir per lokasi dari kartu "Lokasi paket": satu folder per lokasi aktif yang boleh dilihat, foto laporan/kegiatan apa pun statusnya (versi ber-cap, urut waktu potret), yang terlewat disebut di Catatan.txt |

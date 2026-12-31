@@ -207,24 +207,46 @@ export async function tangkapLampiran(input: TangkapInput): Promise<TangkapHasil
 }
 
 /**
- * Unduh berkas dari server WAHA. API key disertakan karena URL media WAHA
- * umumnya dilayani server WAHA itu sendiri dan tertutup untuk publik.
+ * Unduh berkas media WAHA – dipakai juga lapor WhatsApp (DECISIONS 706).
+ *
+ * Alamatnya diarahkan dulu ke URL server di Sistem (`alamatMediaWaha`,
+ * DECISIONS 826): host yang ditulis WAHA di payload bisa localhost atau mesin
+ * lama sesudah server dipindah. API key hanya ikut ke server itu.
  */
-/** Unduh berkas media WAHA – dipakai juga lapor WhatsApp (DECISIONS 706). */
-export async function unduhBerkas(url: string): Promise<Buffer> {
+export async function unduhBerkas(urlMentah: string): Promise<Buffer> {
   const { getWahaConfig } = await import("./config");
-  let apiKey: string | null = null;
+  const { alamatMediaWaha, bukanJawabanWaha } = await import("./alamat-media");
+  let cfg: { baseUrl: string; apiKey: string } | null = null;
   try {
-    const cfg = await getWahaConfig();
-    apiKey = cfg?.apiKey ?? null;
+    cfg = await getWahaConfig();
   } catch {
-    /* konfigurasi belum ada – tetap coba tanpa kunci */
+    /* konfigurasi belum ada – tetap coba apa adanya, tanpa kunci */
   }
-  const res = await fetch(url, {
-    headers: apiKey ? { "X-Api-Key": apiKey } : undefined,
-    cache: "no-store",
-    signal: AbortSignal.timeout(TIMEOUT_UNDUH_MS),
-  });
+  const { url, kirimKunci } = alamatMediaWaha(urlMentah, cfg?.baseUrl ?? null);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: kirimKunci && cfg ? { "X-Api-Key": cfg.apiKey } : undefined,
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_UNDUH_MS),
+    });
+  } catch (err) {
+    // Sebut alamatnya: "fetch failed" tanpa alamat tidak bisa ditindaklanjuti.
+    const host = (() => {
+      try {
+        return new URL(url).host;
+      } catch {
+        return "alamat tidak sah";
+      }
+    })();
+    throw new Error(
+      `Server berkas WAHA (${host}) tidak bisa dihubungi: ${err instanceof Error ? err.message : "gagal koneksi"}.`,
+    );
+  }
+  // Halaman login Cloudflare Access yang tersimpan sebagai "foto" lebih buruk
+  // daripada gagal: sebut sebabnya (DECISIONS 826).
+  const asing = bukanJawabanWaha(res.url || url, res.headers.get("content-type"), res.ok);
+  if (asing) throw new Error(asing);
   if (!res.ok) {
     throw new Error(
       `Server berkas menolak (${res.status}). Alamat berkas dari WAHA hanya berlaku sebentar, jadi mungkin sudah kedaluwarsa.`,

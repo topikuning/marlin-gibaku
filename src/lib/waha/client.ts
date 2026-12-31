@@ -1,5 +1,6 @@
 import "server-only";
-import { getWahaConfig } from "@/lib/waha/config";
+import { getWahaConfig, isInternalHost } from "@/lib/waha/config";
+import { bukanJawabanWaha } from "./alamat-media";
 import { wajibKanonikGrupId } from "./grup-id";
 import { nomorDariBalasanLid } from "./lid-baca";
 
@@ -126,6 +127,39 @@ export function terjemahkanWahaError(status: number, body: string): string | nul
   return null;
 }
 
+/**
+ * Saran saat server WAHA tidak bisa dihubungi – menurut JENIS alamatnya
+ * (DECISIONS 826). MURNI.
+ *
+ * Dulu sarannya satu untuk semua: "pakai URL private networking Railway".
+ * Sesudah server dipindah keluar Railway (2026-12-31), saran itu menyuruh
+ * memakai persis alamat yang membuatnya gagal.
+ */
+export function saranGagalSambung(baseUrl: string): string {
+  let host = "";
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return "Periksa URL server di Sistem → WhatsApp.";
+  }
+  if (host.endsWith(".railway.internal")) {
+    return (
+      "Alamat ini hanya bisa dijangkau dari dalam proyek Railway yang sama. Kalau server WAHA sudah dipindah, " +
+      "ganti URL server di Sistem → WhatsApp dengan alamat barunya."
+    );
+  }
+  if (host.endsWith(".up.railway.app")) {
+    return "Bila WAHA di Railway yang sama, pakai URL private networking dengan http:// (bukan https://), mis. http://waha.railway.internal:3000.";
+  }
+  if (host === "localhost" || isInternalHost(host)) {
+    return (
+      "Alamat ini hanya berlaku di jaringan lokal server WAHA, sedangkan MARLIN berjalan di tempat lain. " +
+      "Isi URL server di Sistem → WhatsApp dengan alamat yang bisa dibuka dari internet."
+    );
+  }
+  return "Pastikan URL di Sistem → WhatsApp sudah alamat server WAHA yang sekarang, dan servernya hidup.";
+}
+
 /** Timeout default panggilan WAHA. Kirim file & tarik grup diberi jatah lebih besar. */
 const WAHA_TIMEOUT_MS = 20_000;
 
@@ -155,9 +189,11 @@ async function wahaFetch(
       timeout
         ? `Server WAHA tidak merespons dalam ${Math.round(timeoutMs / 1000)} detik (${c.baseUrl}). Cek apakah servernya hidup dan tidak kelebihan beban.`
         : `Tidak bisa menghubungi server WAHA (${c.baseUrl}): ${err instanceof Error ? err.message : "gagal koneksi"}. ` +
-          "Bila WAHA di Railway yang sama, pakai URL private networking dengan http:// (bukan https://), mis. http://waha.railway.internal:3000.",
+          saranGagalSambung(c.baseUrl),
     );
   }
+  const asing = bukanJawabanWaha(res.url || `${c.baseUrl}${path}`, res.headers.get("content-type"), res.ok);
+  if (asing) throw new WahaError(`${asing} (${c.baseUrl})`, res.status);
   if (!res.ok) {
     let detail = "";
     try {
