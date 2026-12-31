@@ -66,8 +66,9 @@ function muatSesi(userId: string) {
 }
 
 /**
- * Waktu pesan. Payload tanpa `timestamp` dibaca parser sebagai 1970 – masa
- * sesi yang dihitung dari situ akan salah total, jadi jatuh ke jam sekarang.
+ * Waktu pesan. Sejak DECISIONS 824 parser sendiri jatuh ke jam diterima bila
+ * payload tak membawa waktu; penjaga ini tinggal untuk pemanggil yang menyusun
+ * `ParsedWaMessage` sendiri (uji) – masa sesi dari 1970 akan salah total.
  */
 function waktu(m: ParsedWaMessage): Date {
   return m.timestamp.getTime() > 0 ? m.timestamp : new Date();

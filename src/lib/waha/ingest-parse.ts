@@ -197,7 +197,12 @@ export function parseWaAck(body: unknown): ParsedWaAck | null {
   return { waMessageId, ack, chatId: normalizeChatId(str(p.from) ?? str(p.to) ?? str(key.remoteJid)) };
 }
 
-export function parseWaEvent(body: unknown): ParsedWaMessage | null {
+/**
+ * @param diterima jam event ini diterima MARLIN – dipakai hanya bila payload
+ *   tidak membawa waktu pesan sama sekali. Parameter (bukan `new Date()` di
+ *   dalam) supaya uji bisa memastikan cadangannya tanpa bergantung jam.
+ */
+export function parseWaEvent(body: unknown, diterima: Date = new Date()): ParsedWaMessage | null {
   const root = body as AnyObj;
   if (!isWaMessageEvent(root)) return null;
   const p = (root.payload ?? {}) as AnyObj;
@@ -237,12 +242,17 @@ export function parseWaEvent(body: unknown): ParsedWaMessage | null {
         : chatId,
   );
 
+  /*
+   * `timestamp` = bentuk rapi WAHA, `_data.t` = WEBJS, `messageTimestamp` =
+   * bentuk mentah Baileys (NOWEB). Dulu hanya dua yang pertama yang dibaca, dan
+   * payload tanpa keduanya tercatat 1 Januari 1970 – di luar rentang ringkasan
+   * chat harian mana pun, jadi pesannya hilang dari ringkasan tanpa jejak.
+   */
   const timestampSec =
-    typeof p.timestamp === "number"
-      ? p.timestamp
-      : typeof data.t === "number"
-        ? data.t
-        : null;
+    detikPesan(p.timestamp) ??
+    detikPesan(data.t) ??
+    detikPesan(data.messageTimestamp) ??
+    detikPesan(p.messageTimestamp);
 
   const media = (p.media ?? {}) as AnyObj;
   const dalam = blokMediaDalam(p);
@@ -267,7 +277,8 @@ export function parseWaEvent(body: unknown): ParsedWaMessage | null {
       str(p.participantName) ??
       str(data.senderName) ??
       null,
-    body: str(p.body) ?? str(p.caption) ?? "",
+    // `_data.body` sengaja TIDAK dibaca: pada gambar WEBJS isinya thumbnail base64.
+    body: str(p.body) ?? str(p.caption) ?? teksPesanMentah(p.message ?? data.message) ?? "",
     hasMedia:
       p.hasMedia === true || !!media.url || !!media.mimetype || dalam !== null || JENIS_MEDIA.has(jenis),
     mediaType:
@@ -289,12 +300,65 @@ export function parseWaEvent(body: unknown): ParsedWaMessage | null {
       str((data as AnyObj).fileName) ??
       null,
     fromMe,
-    timestamp: timestampSec != null ? new Date(timestampSec * 1000) : new Date(0),
+    // Tanpa waktu sama sekali: jam diterima, bukan 1970. Webhook WAHA dikirim
+    // saat pesan masuk, jadi selisihnya detik – sedangkan 1970 menghilangkan
+    // pesannya dari setiap ringkasan harian.
+    timestamp: timestampSec != null ? new Date(timestampSec * 1000) : new Date(diterima.getTime()),
     mentionedJids: bacaMention(p, data),
     balasanKepada: bacaBalasanKepada(p, data),
     balasanKePesanId: bacaBalasanKePesanId(p, data),
     senderLid: isLid(senderJid) ? senderJid : null,
   };
+}
+
+/**
+ * Detik Unix dari satu nilai waktu pesan, apa pun bentuknya: angka, teks
+ * angka, atau `Long` Baileys yang terserialisasi jadi `{ low, high }`. Nilai
+ * di atas 10^12 pasti milidetik (dalam detik itu tahun 33.000-an). Nol,
+ * negatif, atau bentuk lain = tidak diketahui → null.
+ */
+function detikPesan(v: unknown): number | null {
+  let n: number | null = null;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string" && /^\d+(\.\d+)?$/.test(v.trim())) n = Number(v.trim());
+  else if (v && typeof v === "object") {
+    const o = v as AnyObj;
+    if (typeof o.low === "number" && typeof o.high === "number") n = o.high * 2 ** 32 + (o.low >>> 0);
+  }
+  if (n == null || !Number.isFinite(n) || n <= 0) return null;
+  return n > 1e12 ? n / 1000 : n;
+}
+
+/**
+ * Pembungkus Baileys yang menaruh pesan sebenarnya satu lapis lebih dalam:
+ * pesan sementara, sekali-lihat, dan dokumen berketerangan.
+ */
+const BUNGKUS_PESAN = ["ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "documentWithCaptionMessage"];
+
+/**
+ * Teks pesan dari bentuk MENTAH Baileys (`message`), dipakai hanya bila
+ * `body`/`caption` rapi WAHA tidak ada. Pembungkus dibuka paling banyak empat
+ * lapis – pesan sementara yang berisi dokumen berketerangan butuh dua.
+ */
+function teksPesanMentah(v: unknown): string | null {
+  if (!v || typeof v !== "object") return null;
+  let m = v as AnyObj;
+  for (let i = 0; i < 4; i++) {
+    const dalam = BUNGKUS_PESAN.map((k) => (m[k] as AnyObj | undefined)?.message).find(
+      (x): x is AnyObj => !!x && typeof x === "object",
+    );
+    if (!dalam) break;
+    m = dalam;
+  }
+  const anak = (k: string) => (m[k] ?? {}) as AnyObj;
+  return (
+    str(m.conversation) ??
+    str(anak("extendedTextMessage").text) ??
+    str(anak("imageMessage").caption) ??
+    str(anak("videoMessage").caption) ??
+    str(anak("documentMessage").caption) ??
+    null
+  );
 }
 
 /**
