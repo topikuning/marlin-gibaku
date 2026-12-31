@@ -22,8 +22,23 @@ import { createHash } from "node:crypto";
  * pesan, dan pesan yang diabaikan sama saja dengan tidak ada.
  */
 
-/** Sisa ruang di bawah ini = arsip akan berhenti menerima, dan itu butuh orang. */
+/**
+ * Ambang "menipis" bila gateway TIDAK melaporkan batasnya sendiri. Juga lantai
+ * bawah: batas gateway yang lebih kecil tidak menurunkan ambang di bawah ini.
+ */
 export const AMBANG_DISK_BYTE = 20 * 1024 ** 3;
+
+/**
+ * Jarak peringatan dini di atas batas gateway (DECISIONS 825).
+ *
+ * Dulu ambang MARLIN (20 GB) sama dengan batas gateway bawaan (`MIN_FREE_BYTES`
+ * 20 GiB), jadi "menipis" baru berbunyi tepat ketika arsip MULAI menolak – bukan
+ * sebelumnya. 10 GB ≈ beberapa minggu foto asli pada laju 2026-12.
+ */
+export const CADANGAN_PERINGATAN_BYTE = 10 * 1024 ** 3;
+
+/** Kode HTTP gateway untuk "ruang tidak cukup", dalam bentuk galat `PUT arsip gagal (507)`. */
+const GALAT_DISK_PENUH = /\((507|509)\)/;
 
 /** Selama ini tidak ada satu pun yang berhasil, padahal ada antrean = macet. */
 export const AMBANG_MACET_JAM = 24;
@@ -36,7 +51,21 @@ export type FaktaPeringatan = {
   terakhirBerhasil: Date | null;
   galatTerakhir: string | null;
   sisaBytes: number | null;
+  /** Batas sisa disk yang ditegakkan gateway (`/v1/status`); null = tidak dilaporkan. */
+  minFreeBytes: number | null;
 };
+
+const gb = (b: number) => (b / 1024 ** 3).toFixed(1);
+
+/**
+ * Disk arsip penuh? Status gateway lebih dipercaya daripada galat, karena galat
+ * bisa tertinggal dari putaran lama (disk sudah dikosongkan, putaran berikutnya
+ * belum jalan). Galat 507 dipakai bila gateway tidak melaporkan batasnya.
+ */
+function diskPenuh(f: FaktaPeringatan): boolean {
+  if (f.sisaBytes != null && f.minFreeBytes != null) return f.sisaBytes < f.minFreeBytes;
+  return f.galatTerakhir != null && GALAT_DISK_PENUH.test(f.galatTerakhir);
+}
 
 export type Masalah = { kode: string; teks: string };
 
@@ -63,6 +92,26 @@ export function kenaliMasalah(f: FaktaPeringatan, now = new Date()): Masalah[] {
     });
   }
 
+  // Sebab yang SUDAH diketahui disebut lebih dulu dan apa adanya. Kejadian
+  // 2026-12-31: disk tinggal 15 GB, tiap PUT 507 selama 138 jam, tapi pesannya
+  // menyuruh memeriksa Tunnel dan penjadwal – keduanya justru sehat.
+  const penuh = diskPenuh(f);
+  if (penuh) {
+    const angka =
+      f.sisaBytes != null
+        ? ` Sisa ruangnya ${gb(f.sisaBytes)} GB` +
+          (f.minFreeBytes != null ? `, sedangkan batas minimumnya ${gb(f.minFreeBytes)} GB.` : ".")
+        : "";
+    m.push({
+      kode: "disk-penuh",
+      teks:
+        "Disk mesin arsip (Lenovo) penuh, jadi setiap berkas baru ditolak." +
+        angka +
+        " Berkasnya tetap aman di R2 dan tidak ada yang dibuang. " +
+        "Kosongkan ruang di mesin itu – pemindahan jalan lagi sendiri di putaran berikutnya.",
+    });
+  }
+
   const jamDiam =
     f.terakhirBerhasil == null
       ? Infinity
@@ -73,7 +122,9 @@ export function kenaliMasalah(f: FaktaPeringatan, now = new Date()): Masalah[] {
       teks:
         `${f.menunggu} berkas asli menunggu dan tidak ada satu pun yang berhasil dipindahkan ` +
         `${f.terakhirBerhasil ? `sejak ${Math.floor(jamDiam)} jam lalu` : "sama sekali"}. ` +
-        "Periksa mesin arsip, Tunnel, dan penjadwal di GitHub Actions.",
+        (penuh
+          ? "Sebabnya disk mesin arsip yang penuh di atas."
+          : "Periksa mesin arsip, Tunnel, dan penjadwal di GitHub Actions."),
     });
   }
 
@@ -83,16 +134,24 @@ export function kenaliMasalah(f: FaktaPeringatan, now = new Date()): Masalah[] {
       teks:
         `${f.gagalTerus} berkas berhenti dicoba karena gagal berulang. ` +
         "Berkasnya tetap aman di R2 – yang berhenti hanya pemindahannya. " +
-        `Akan dicoba lagi sendiri, tapi kalau angkanya terus naik berarti ada sebab tetap: ${f.galatTerakhir ?? "-"}`,
+        (penuh
+          ? "Sebabnya disk mesin arsip penuh, dan semuanya dicoba lagi sendiri sesudah ruangnya lega."
+          : `Akan dicoba lagi sendiri, tapi kalau angkanya terus naik berarti ada sebab tetap: ${f.galatTerakhir ?? "-"}`),
     });
   }
 
-  if (f.sisaBytes != null && f.sisaBytes < AMBANG_DISK_BYTE) {
+  const ambangMenipis = Math.max(
+    AMBANG_DISK_BYTE,
+    f.minFreeBytes != null ? f.minFreeBytes + CADANGAN_PERINGATAN_BYTE : 0,
+  );
+  if (!penuh && f.sisaBytes != null && f.sisaBytes < ambangMenipis) {
     m.push({
       kode: "disk-menipis",
       teks:
-        `Sisa ruang di mesin arsip tinggal ${(f.sisaBytes / 1024 ** 3).toFixed(1)} GB. ` +
-        "Di bawah ambangnya, arsip berhenti menerima berkas baru.",
+        `Sisa ruang di mesin arsip tinggal ${gb(f.sisaBytes)} GB. ` +
+        (f.minFreeBytes != null
+          ? `Di bawah ${gb(f.minFreeBytes)} GB, arsip berhenti menerima berkas baru.`
+          : "Di bawah ambangnya, arsip berhenti menerima berkas baru."),
     });
   }
 
@@ -159,9 +218,12 @@ export async function periksaDanPeringatkan(now = new Date()): Promise<HasilPeri
   const ringkas = await ringkasArsipAsli();
 
   let sisaBytes: number | null = null;
+  let minFreeBytes: number | null = null;
   if (setelan) {
     try {
-      sisaBytes = (await statusDingin(setelan)).freeBytes;
+      const st = await statusDingin(setelan);
+      sisaBytes = st.freeBytes;
+      minFreeBytes = st.minFreeBytes;
     } catch {
       // Sisa disk hanya salah satu gejala; kegagalan membacanya tidak boleh
       // menghalangi peringatan tentang gejala lain yang sudah diketahui.
@@ -177,6 +239,7 @@ export async function periksaDanPeringatkan(now = new Date()): Promise<HasilPeri
       terakhirBerhasil: ringkas.terakhirBerhasil,
       galatTerakhir: ringkas.galatTerakhir,
       sisaBytes,
+      minFreeBytes,
     },
     now,
   );

@@ -27,6 +27,7 @@ const SEHAT: Fakta = {
   terakhirBerhasil: new Date("2026-09-11T00:00:00Z"),
   galatTerakhir: null,
   sisaBytes: 500 * 1024 ** 3,
+  minFreeBytes: null,
 };
 const KINI = new Date("2026-09-11T01:00:00Z");
 const kode = (f: Partial<Fakta>) => kenaliMasalah({ ...SEHAT, ...f }, KINI).map((m) => m.kode);
@@ -91,5 +92,94 @@ describe("yang memang harus dibunyikan", () => {
     // null berarti gateway tidak melaporkannya – menebaknya sebagai 0 akan
     // membunyikan alarm palsu tiap jam.
     expect(kode({ sisaBytes: null })).not.toContain("disk-menipis");
+  });
+});
+
+// Kejadian 2026-12-31: disk Lenovo tinggal 15 GB (batas gateway 20 GB), setiap
+// PUT dijawab 507 selama 138 jam – tapi pesannya menyuruh memeriksa "mesin
+// arsip, Tunnel, dan penjadwal", dan sebab tetapnya ditulis sebagai kode mentah
+// "PUT arsip gagal (507)". Sebab yang SUDAH diketahui harus disebut apa adanya.
+describe("disk penuh disebut apa adanya (DECISIONS 825)", () => {
+  const GB = 1024 ** 3;
+  const lewat = new Date(KINI.getTime() - 138 * 3_600_000);
+  const MACET_507: Partial<Fakta> = {
+    menunggu: 1807,
+    gagalTerus: 59,
+    terakhirBerhasil: lewat,
+    galatTerakhir: "8bafb45f: PUT arsip gagal (507)",
+    sisaBytes: null,
+  };
+
+  it("galat 507: disk penuh disebut PERTAMA, sebelum macet", () => {
+    const k = kode(MACET_507);
+    expect(k[0]).toBe("disk-penuh");
+    expect(k).toContain("macet");
+    expect(k).toContain("berhenti-dicoba");
+  });
+
+  it("pesan disk penuh menyebut tindakannya dan bahwa berkasnya aman", () => {
+    const m = kenaliMasalah({ ...SEHAT, ...MACET_507 }, KINI);
+    const t = m.find((x) => x.kode === "disk-penuh")!.teks;
+    expect(t).toMatch(/disk mesin arsip.*penuh/i);
+    expect(t).toMatch(/aman di R2/i);
+    expect(t).toMatch(/kosongkan/i);
+  });
+
+  it("macet tidak lagi menyuruh memeriksa Tunnel kalau sebabnya sudah diketahui", () => {
+    const m = kenaliMasalah({ ...SEHAT, ...MACET_507 }, KINI);
+    const t = m.find((x) => x.kode === "macet")!.teks;
+    expect(t).not.toMatch(/Tunnel/);
+    expect(t).toMatch(/disk/i);
+  });
+
+  it("berhenti dicoba menyebut sebabnya dengan kata, bukan kode mentah", () => {
+    const m = kenaliMasalah({ ...SEHAT, ...MACET_507 }, KINI);
+    const t = m.find((x) => x.kode === "berhenti-dicoba")!.teks;
+    expect(t).not.toMatch(/PUT arsip gagal/);
+    expect(t).toMatch(/disk mesin arsip penuh/i);
+  });
+
+  it("509 dihitung sama dengan 507", () => {
+    expect(kode({ ...MACET_507, galatTerakhir: "ab12cd34: PUT arsip gagal (509)" })).toContain("disk-penuh");
+  });
+
+  it("angka 507 di sidik berkas TIDAK dianggap disk penuh", () => {
+    expect(kode({ ...MACET_507, galatTerakhir: "a507bc12: PUT arsip gagal (500)" })).not.toContain(
+      "disk-penuh",
+    );
+  });
+
+  it("gateway melaporkan batasnya dan sisa di bawahnya: disk penuh, walau belum ada galat", () => {
+    const k = kode({ sisaBytes: 15 * GB, minFreeBytes: 20 * GB });
+    expect(k).toContain("disk-penuh");
+    // Satu keadaan, satu pesan: penuh sudah mencakup menipis.
+    expect(k).not.toContain("disk-menipis");
+  });
+
+  it("pesan menyebut sisa dan batasnya kalau gateway melaporkannya", () => {
+    const m = kenaliMasalah({ ...SEHAT, sisaBytes: 15 * GB, minFreeBytes: 20 * GB }, KINI);
+    const t = m.find((x) => x.kode === "disk-penuh")!.teks;
+    expect(t).toContain("15.0 GB");
+    expect(t).toContain("20.0 GB");
+  });
+
+  it("status lebih baru daripada galat: disk sudah dikosongkan → bukan disk penuh lagi", () => {
+    // Galat 507 tertinggal dari putaran lama; gateway sekarang melapor lega.
+    // Kalau tetap macet, sebabnya di tempat lain – pesan umum kembali dipakai.
+    const k = kode({ ...MACET_507, sisaBytes: 80 * GB, minFreeBytes: 20 * GB });
+    expect(k).not.toContain("disk-penuh");
+    const m = kenaliMasalah({ ...SEHAT, ...MACET_507, sisaBytes: 80 * GB, minFreeBytes: 20 * GB }, KINI);
+    expect(m.find((x) => x.kode === "macet")!.teks).toMatch(/Tunnel/);
+  });
+
+  it("peringatan dini memakai batas gateway + cadangan, bukan menunggu ditolak", () => {
+    // Dulu ambang MARLIN = 20 GB = batas gateway bawaan: "menipis" baru
+    // berbunyi tepat saat arsip mulai menolak, bukan sebelumnya.
+    expect(kode({ sisaBytes: 25 * GB, minFreeBytes: 20 * GB })).toContain("disk-menipis");
+    expect(kode({ sisaBytes: 35 * GB, minFreeBytes: 20 * GB })).toEqual([]);
+  });
+
+  it("batas gateway yang kecil tidak menurunkan ambang di bawah bawaan MARLIN", () => {
+    expect(kode({ sisaBytes: AMBANG_DISK_BYTE - 1, minFreeBytes: 1 * GB })).toContain("disk-menipis");
   });
 });

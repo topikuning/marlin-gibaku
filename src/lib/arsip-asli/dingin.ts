@@ -257,7 +257,16 @@ export async function kirimDingin(s: SetelanDingin, kunci: string, isi: Buffer):
   if (!res.ok) throw new Error(`PUT arsip gagal (${res.status})`);
 }
 
-export type StatusDingin = { freeBytes: number | null; totalBytes: number | null };
+/**
+ * `minFreeBytes` = batas sisa disk yang ditegakkan GATEWAY-nya sendiri: di
+ * bawahnya setiap PUT dijawab 507. Dibaca supaya peringatan memakai angka yang
+ * benar-benar berlaku di mesin itu, bukan tebakan MARLIN (DECISIONS 825).
+ */
+export type StatusDingin = {
+  freeBytes: number | null;
+  totalBytes: number | null;
+  minFreeBytes: number | null;
+};
 
 /**
  * Sisa ruang di mesin arsip, dibaca dari mesin itu sendiri.
@@ -276,7 +285,11 @@ export async function statusDingin(s: SetelanDingin): Promise<StatusDingin> {
   if (!res.ok) throw new Error(`status arsip gagal (${res.status})`);
   const j = (await res.json()) as Record<string, unknown>;
   const angka = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-  return { freeBytes: angka(j.freeBytes), totalBytes: angka(j.totalBytes) };
+  return {
+    freeBytes: angka(j.freeBytes),
+    totalBytes: angka(j.totalBytes),
+    minFreeBytes: angka(j.minFreeBytes),
+  };
 }
 
 export async function ambilDingin(s: SetelanDingin, kunci: string): Promise<Buffer> {
