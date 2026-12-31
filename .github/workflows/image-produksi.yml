@@ -1,0 +1,71 @@
+name: Image produksi MARLIN
+
+# Menyiapkan image `main` untuk server produksi. Server menariknya sendiri.
+#
+# Isi `main` sesudah merge hampir selalu sama persis dengan `dev` yang image-nya
+# sudah dibangun. Kalau pohon berkasnya sama, image itu cukup diberi label baru
+# (hitungan detik). Kalau tidak ada yang sama, barulah dibangun.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: image-produksi
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/topikuning/marlin-gibaku
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 60
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pakai image dev yang isinya sama persis
+        id: sama
+        run: |
+          pohon=$(git rev-parse 'HEAD^{tree}')
+          for sha in $(git log -60 --format='%H %T' | awk -v p="$pohon" '$2 == p { print $1 }'); do
+            if docker buildx imagetools inspect "$IMAGE:dev-$sha" >/dev/null 2>&1; then
+              docker buildx imagetools create -t "$IMAGE:main-$GITHUB_SHA" -t "$IMAGE:main" "$IMAGE:dev-$sha"
+              echo "Memakai dev-$sha" >> "$GITHUB_STEP_SUMMARY"
+              echo "ada=ya" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "Tidak ada image dev yang sama, dibangun dari awal" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bangun image
+        if: steps.sama.outputs.ada != 'ya'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:main
+            ${{ env.IMAGE }}:main-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
