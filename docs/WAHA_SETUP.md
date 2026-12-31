@@ -64,6 +64,34 @@ Konfigurasi WAHA disimpan sebagai **setting aplikasi di database**, diisi lewat 
 
 Verifikasi: klik **Cek status WhatsApp** di kartu yang sama. Harus `WORKING`.
 
+## 3a. Pindah server WAHA (DECISIONS 826)
+
+Yang harus dikerjakan di sisi Anda, karena MARLIN tidak bisa mengubah server WAHA:
+
+1. **Sistem → WhatsApp (WAHA)**: ganti **URL server** dengan alamat baru, isi
+   **API key** = `WAHA_API_KEY` server baru, dan samakan **nama sesi**. Alamat
+   internal Railway (`*.railway.internal`) hanya berlaku dari proyek Railway yang
+   sama; `localhost`/IP privat hanya berlaku di jaringan server WAHA itu sendiri.
+2. **Webhook di server baru**: tempel URL webhook dari Sistem (sudah membawa
+   `?token=`), aktifkan event `message.any` dan `message.ack`. Tanpa webhook,
+   pesan WA tidak pernah masuk ke MARLIN, dan tabel "Hit webhook" di Sistem
+   berhenti di waktu sebelum pindah.
+3. **Login ulang** sesi (scan QR) bila folder sesi tidak ikut dipindah. Status
+   harus `WORKING` di **Cek status WhatsApp**.
+4. **Media**: `WHATSAPP_DOWNLOAD_MEDIA` jangan `false`, `WHATSAPP_FILES_MIMETYPES`
+   kosongkan (atau tambahkan `application/pdf`). Berkas di penyimpanan lokal WAHA
+   hanya hidup `WHATSAPP_FILES_LIFETIME` detik (bawaan 180).
+5. **Cloudflare Access**: kalau server baru dijaga Access, jalur `/api` harus
+   dikecualikan (Bypass atau Service Auth). MARLIN belum mengirim kartu Access ke
+   WAHA, dan kini menyebutnya terang-terangan alih-alih galat parse.
+
+Yang **tidak** perlu lagi: `WAHA_BASE_URL` di server WAHA. MARLIN mengambil berkas
+media dari URL server di Sistem, apa pun host yang ditulis WAHA di payload
+(`localhost:3000` saat `WAHA_BASE_URL` kosong, atau alamat lama). API key hanya
+dikirim ke server itu, tidak ke host lain (mis. URL S3 bertanda tangan).
+
+Engine: ketiganya (WEBJS, NOWEB, GOWS) terbaca oleh MARLIN (DECISIONS 440/824).
+
 ## 4. Set grup WA per paket
 
 Di halaman **Paket → Grup WhatsApp paket**, ada 3 cara (WhatsApp TIDAK menampilkan
