@@ -15,19 +15,6 @@ anti-double-input jadi constraint DB, keuangan transaksional, zod di boundary ba
 
 ## Data
 
-- 🟡 **ADD-KUNCI-RIWAYAT — item baru di template adendum bisa memakai identitas item
-  yang DICABUT di adendum yang lebih lama.** Sejak DECISIONS 829 item baru tidak lagi
-  bentrok dengan identitas mana pun di BERKAS itu (termasuk baris HAPUS). Tetapi item
-  yang sudah dicabut di revisi lebih lama tidak ada di berkas, dan progres dijumlahkan
-  per `lineageKey` di seluruh riwayat lokasi (`progress.ts` – kumulatif per lineageKey).
-  Contoh: adendum rev5 mencabut `XIII#4#+5` yang sudah berprogres; di template rev6
-  orang menambah item baru bernomor 5 di bawah XIII.4 → ia berkunci `XIII#4#+5` dan
-  mewarisi progres lama. Pembaca template sengaja murni (pembacaan ulang berkas di
-  `rincian/arsip.ts` harus menghasilkan kunci yang sama), jadi riwayat DB tidak bisa
-  dipakai di sana. FIX: sertakan nomor revisi sumber template dalam kunci item baru
-  (mis. `induk#+r6.5`) – deterministik per berkas dan tidak pernah sama lintas
-  revisi; tanya user dulu karena format kunci item baru berubah.
-
 - 🟡 **DATA-JUMLAH-NOL — item ber-`amount` 0 padahal volume dan harga satuannya
   terisi.** Terukur pada RAB aktif 16 lokasi: 3–19 baris per lokasi, dan di
   `purworejo` nilainya **Rp 22,95 juta** (19 baris). Sebabnya JUMLAH di berkas sumber
