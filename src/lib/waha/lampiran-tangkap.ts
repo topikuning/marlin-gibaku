@@ -245,7 +245,10 @@ export async function unduhBerkas(urlMentah: string): Promise<Buffer> {
   }
   // Halaman login Cloudflare Access yang tersimpan sebagai "foto" lebih buruk
   // daripada gagal: sebut sebabnya (DECISIONS 826).
-  const asing = bukanJawabanWaha(res.url || url, res.headers.get("content-type"), res.ok);
+  // "Halaman web, bukan API" hanya berarti sesuatu di server WAHA sendiri.
+  // Di host lain (mis. tautan S3 bertanda tangan) HTML bisa memang isi
+  // berkasnya – dokumen .html kiriman orang (DECISIONS 828).
+  const asing = bukanJawabanWaha(res.url || url, res.headers.get("content-type"), res.ok && kirimKunci);
   if (asing) throw new Error(asing);
   if (!res.ok) {
     throw new Error(

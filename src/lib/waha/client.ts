@@ -408,7 +408,9 @@ export async function getGroupInfo(groupId: string): Promise<WahaGroup | null> {
     res = await wahaFetch(c, `/api/${encodeURIComponent(c.session)}/groups/${encodeURIComponent(id)}`);
   } catch (err) {
     // 404 dari endpoint ini berarti "grup tidak ada di akun", bukan konfigurasi salah.
-    if (err instanceof WahaError && /404/.test(err.message)) return null;
+    // Dibaca dari KODE status: teks pesan memuat alamat server sejak 826, dan
+    // alamat ber-port 4040 membuat galat apa pun terbaca 404 (DECISIONS 828).
+    if (err instanceof WahaError && err.status === 404) return null;
     throw err;
   }
   const data = (await res.json()) as unknown;
