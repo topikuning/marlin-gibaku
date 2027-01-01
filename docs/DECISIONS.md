@@ -94,6 +94,7 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 829 | 2027-01-01 | Template adendum: item baru tidak lagi meminjam identitas item adendum lama bernomor sama (Kemadang rev6 ditolak "identitas kembar XIII#4#+5"), dan tidak mewarisi identitas item yang di-HAPUS; semua identitas di berkas dibaca dulu. Salinan tanpa kolom identitas (uraian + harga sama, induk sama) tetap ditolak dengan nomor baris. Sisa: identitas item yang dicabut di revisi lebih lama → OPEN_ISSUES `ADD-KUNCI-RIWAYAT` |
 | 828 | 2026-12-31 | Dua bug dari 826 (hasil review): dokumen `.html` asli dari tautan S3 bertanda tangan tidak lagi ditolak sebagai "bukan API WAHA" (pemeriksaan halaman web hanya untuk server WAHA sendiri); `getGroupInfo` membaca 404 dari kode status, bukan teks pesan yang kini memuat alamat server (port 4040 dulu terbaca "grup tidak ditemukan") |
 | 827 | 2027-01-01 | Produksi pindah dari Railway ke server sendiri, rilis lewat image `main` |
 | 826 | 2026-12-31 | Server WAHA pindah: berkas media WhatsApp diambil dari URL server di Sistem (bukan host `media.url` yang bisa `localhost:3000`/alamat lama), API key hanya ke server itu; saran galat koneksi menurut jenis alamat (tidak lagi selalu "pakai Railway internal"); halaman login Cloudflare Access/HTML dikenali, bukan galat parse atau "foto" palsu; `WAHA_SETUP.md` §3a langkah pindah server |

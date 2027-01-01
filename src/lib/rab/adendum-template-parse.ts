@@ -118,6 +118,11 @@ function teks(v: ExcelJS.CellValue): string {
   return String(v).trim();
 }
 
+/** Uraian untuk dibandingkan: spasi dirapatkan, huruf kecil. */
+function uraianBaku(s: string): string {
+  return s.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 export function parseAdendumTemplate(wb: ExcelJS.Workbook): HasilTemplateAdendum {
   const ws = wb.getWorksheet(ADENDUM_TEMPLATE_SHEET);
   if (!ws) throw new AdendumTemplateError(`Sheet "${ADENDUM_TEMPLATE_SHEET}" tidak ditemukan.`);
@@ -146,7 +151,27 @@ export function parseAdendumTemplate(wb: ExcelJS.Workbook): HasilTemplateAdendum
   const kunciTerpakai = new Set<string>();
   /** lineageKey → nomor baris pertama yang memakainya (deteksi baris disalin). */
   const barisPerLineage = new Map<string, number>();
+  /** Baris item yang DIIKUTKAN – bahan deteksi salinan tanpa kolom identitas. */
+  const barisItem: { r: number; induk: string | null; uraian: string; harga: number | null; baru: boolean }[] = [];
   let sortOrder = 0;
+
+  /*
+   * SEMUA IDENTITAS YANG SUDAH DIPAKAI BERKAS INI DIBACA DULU – termasuk baris
+   * HAPUS – sebelum satu pun item baru diberi kunci.
+   *
+   * Dulu penjaga ini hanya berisi kunci item baru. Item yang ditambahkan adendum
+   * SEBELUMNYA sudah berkunci `induk#+kode` (dibuat di sini juga), jadi item
+   * baru bernomor sama dibuat berkunci persis sama: berkas yang sah ditolak
+   * "identitas kembar", dan item lama yang di-HAPUS malah diwariskan ke item
+   * baru beserta progres dan fotonya. Laporan Kemadang 2027-01-01 (DECISIONS 829).
+   *
+   * Sengaja hanya dari BERKAS, bukan dari database: pembacaan ulang berkas yang
+   * sama (rincian/arsip) harus menghasilkan kunci yang sama.
+   */
+  for (let r = ADENDUM_HEADER_ROW + 1; r <= ws.rowCount; r++) {
+    const k = teks(ws.getCell(r, C_LINEAGE).value);
+    if (k) kunciTerpakai.add(k);
+  }
 
   for (let r = ADENDUM_HEADER_ROW + 1; r <= ws.rowCount; r++) {
     const kode = teks(ws.getCell(r, C_KODE).value);
@@ -304,6 +329,7 @@ export function parseAdendumTemplate(wb: ExcelJS.Workbook): HasilTemplateAdendum
         sortOrder: sortOrder++,
         excelRow: r,
       });
+      barisItem.push({ r, induk: induk || null, uraian: uraianBaku(nama), harga, baru: false });
       // Item BISA punya anak (mis. baris rincian di bawah pekerjaan berharga).
       // Tumpukan karena itu memuat item juga — kalau tidak, baris di bawahnya
       // naik satu tingkat dan berpindah induk diam-diam.
@@ -370,7 +396,42 @@ export function parseAdendumTemplate(wb: ExcelJS.Workbook): HasilTemplateAdendum
       sortOrder: sortOrder++,
       excelRow: r,
     });
+    barisItem.push({ r, induk, uraian: uraianBaku(nama), harga, baru: true });
     itemBaru.push({ code: kode || `B${urut}`, name: nama, kategori: kategoriBerjalan?.name ?? induk });
+  }
+
+  /*
+   * SALINAN TANPA KOLOM IDENTITAS TETAP DITOLAK.
+   *
+   * Baris yang disalin hanya kolom terlihatnya (A–J) tidak membawa identitas,
+   * jadi terbaca item BARU. Sebelum DECISIONS 829 salinan seperti itu kebetulan
+   * tertangkap oleh kunci kembar – dan hanya bila nomornya tidak diubah. Sejak
+   * kunci item baru tidak lagi bisa bentrok, yang menangkapnya aturan ini:
+   * item baru yang uraian DAN harga satuannya sama dengan item lain di induk yang
+   * sama adalah pekerjaan yang sama dua kali. Nomor dan volume tidak dibanding –
+   * salinan yang nomornya digeser tetap salinan.
+   */
+  const salinan: string[] = [];
+  for (const b of barisItem) {
+    if (!b.baru || !b.uraian || b.harga == null) continue;
+    const asli = barisItem.find(
+      (x) =>
+        x !== b &&
+        (!x.baru || x.r < b.r) &&
+        x.induk === b.induk &&
+        x.uraian === b.uraian &&
+        x.harga != null &&
+        Math.abs(x.harga - b.harga!) < EPS,
+    );
+    if (asli) salinan.push(`Baris ${b.r} sama dengan item di baris ${asli.r}`);
+  }
+  if (salinan.length > 0) {
+    throw new AdendumTemplateError(
+      `${salinan.slice(0, 3).join("; ")}${salinan.length > 3 ? `; +${salinan.length - 3} lainnya` : ""}: ` +
+        `uraian dan harga satuannya sama, di bawah induk yang sama. Kalau barisnya salinan, hapus. ` +
+        `Kalau maksudnya mengubah volume, ubah VOLUME ADENDUM di baris aslinya saja. ` +
+        `Kalau memang pekerjaan lain, bedakan uraiannya.`,
+    );
   }
 
   if (nodes.filter((n) => n.kind === "item").length === 0) {
@@ -445,11 +506,15 @@ export function parseAdendumTemplate(wb: ExcelJS.Workbook): HasilTemplateAdendum
    * lama hilang, dengan pesan mentah Prisma. Audit 2026-09-15 (F-3).
    */
   if (kunciNode.size !== nodes.length) {
-    const hitungKunci = new Map<string, number>();
-    for (const n of nodes) hitungKunci.set(n.lineageKey, (hitungKunci.get(n.lineageKey) ?? 0) + 1);
-    const kembar = [...hitungKunci.entries()].filter(([, c]) => c > 1).map(([k]) => k);
+    // Disebut dengan NOMOR BARIS, bukan kunci mesin: yang dibuka orang adalah
+    // Excel-nya, dan `XIII#4#+5` tidak menunjuk baris mana pun (DECISIONS 829).
+    const barisPerKunci = new Map<string, FlatNode[]>();
+    for (const n of nodes) barisPerKunci.set(n.lineageKey, [...(barisPerKunci.get(n.lineageKey) ?? []), n]);
+    const kembar = [...barisPerKunci.values()]
+      .filter((xs) => xs.length > 1)
+      .map((xs) => `baris ${xs.map((x) => x.excelRow ?? `"${x.name || x.code}"`).join(" dan ")}`);
     throw new AdendumTemplateError(
-      `Ada baris dengan identitas kembar: ${kembar.slice(0, 3).join(", ")}${kembar.length > 3 ? ", …" : ""}. ` +
+      `Ada baris yang mengaku item yang sama: ${kembar.slice(0, 3).join("; ")}${kembar.length > 3 ? "; …" : ""}. ` +
         `Kemungkinan ada baris yang tersalin dua kali. Hapus salinannya.`,
     );
   }
