@@ -147,7 +147,8 @@ describe("KASUS INTI: item baru menempel ke kategori tempat ia disisipkan", () =
     const h = parseAdendumTemplate(wb);
     const baru = h.nodes.find((n) => n.name === "Bekisting tambahan")!;
     expect(baru.parentLineageKey).toBe("V");
-    expect(baru.lineageKey).toBe("V#+3");
+    // Nomor revisi sumber (template rev1) ikut dalam kunci – DECISIONS 830.
+    expect(baru.lineageKey).toBe("V#+r1.3");
     expect(baru.amount).toBe(6_000_000n);
     expect(h.itemBaru).toEqual([{ code: "3", name: "Bekisting tambahan", kategori: "PEKERJAAN SHELTER" }]);
     // Kategori V = 20jt + 10jt + 6jt.

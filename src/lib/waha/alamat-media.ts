@@ -88,3 +88,41 @@ export function bukanJawabanWaha(urlAkhir: string, contentType: string | null, b
   }
   return null;
 }
+
+function jalurBerkasWaha(url: string): boolean {
+  try {
+    return JALUR_BERKAS.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Kalimat untuk unduhan berkas yang ditolak server (DECISIONS 831). MURNI.
+ *
+ * 401/403 dari server WAHA berarti API key, bukan alamat kedaluwarsa. Dulu
+ * semua penolakan disebut "mungkin sudah kedaluwarsa", sehingga API key yang
+ * salah – atau yang tidak bisa dibuka karena kunci enkripsi berganti –
+ * menyuruh admin mencari di tempat yang salah.
+ *
+ * Kalimat API key sengaja TIDAK diawali "Server berkas menolak": awalan itu
+ * yang diteruskan `lapor.ts` ke orang lapangan lewat WhatsApp, sedangkan
+ * urusan API key hanya bisa diselesaikan admin.
+ */
+export function sebabUnduhDitolak(
+  status: number,
+  o: { url: string; kirimKunci: boolean; adaPengaturan: boolean },
+): string {
+  if (status === 401 || status === 403) {
+    if (o.kirimKunci) {
+      return `Server WAHA menolak API key (${status}). Samakan API key di Sistem → WhatsApp dengan API key di server WAHA.`;
+    }
+    if (!o.adaPengaturan && jalurBerkasWaha(o.url)) {
+      return (
+        `Server WAHA meminta API key (${status}), tapi pengaturan di Sistem → WhatsApp belum lengkap atau ` +
+        "API key-nya tidak bisa dibuka. Simpan ulang URL server dan API key di sana."
+      );
+    }
+  }
+  return `Server berkas menolak (${status}). Alamat berkas dari WAHA hanya berlaku sebentar, jadi mungkin sudah kedaluwarsa.`;
+}

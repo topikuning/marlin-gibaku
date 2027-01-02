@@ -7,12 +7,20 @@
 // 2. `getGroupInfo` menebak 404 dari TEKS pesan (`/404/`), padahal sejak 826
 //    pesan galat memuat alamat server. Alamat ber-port 4040 membuat galat
 //    Cloudflare/halaman asing terbaca "grup tidak ditemukan".
+//
+// DECISIONS 831: penolakan 401/403 dari server WAHA menyebut API key, bukan
+// "mungkin kedaluwarsa", dan galat membaca pengaturan tidak lagi ditelan.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cfg = { baseUrl: "https://waha.contoh.id", apiKey: "kunci-uji", session: "default" };
+/** "ada" = pengaturan lengkap; "kosong" = getWahaConfig() null; "lempar" = DB gagal. */
+let modeCfg: "ada" | "kosong" | "lempar" = "ada";
 vi.mock("@/lib/waha/config", async (asli) => ({
   ...(await asli<typeof import("@/lib/waha/config")>()),
-  getWahaConfig: async () => cfg,
+  getWahaConfig: async () => {
+    if (modeCfg === "lempar") throw new Error("koneksi basis data terputus");
+    return modeCfg === "kosong" ? null : cfg;
+  },
 }));
 
 type Jawab = { body: string; status?: number; type: string };
@@ -30,6 +38,54 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   cfg.baseUrl = "https://waha.contoh.id";
+  modeCfg = "ada";
+});
+
+describe("unduhBerkas: penolakan menyebut sebab yang benar (DECISIONS 831)", () => {
+  const berkasWaha = "http://localhost:3000/api/files/default/foto.jpg";
+  const ditolak = (status: number) => ({ body: JSON.stringify({ message: "Unauthorized" }), status, type: "application/json" });
+
+  it("401 dari server WAHA dengan API key terkirim → API key ditolak, bukan kedaluwarsa", async () => {
+    const { unduhBerkas } = await import("@/lib/waha/lampiran-tangkap");
+    jawaban = ditolak(401);
+    const galat = await unduhBerkas(berkasWaha).catch((e: Error) => e.message);
+    expect(galat).toMatch(/menolak API key/);
+    expect(galat).not.toMatch(/kedaluwarsa/);
+    // Tidak diawali "Server berkas menolak": awalan itu diteruskan ke orang lapangan.
+    expect(galat).not.toMatch(/^Server berkas menolak/);
+  });
+
+  it("pengaturan tak lengkap / API key tak terbuka → disebut begitu, bukan kedaluwarsa", async () => {
+    const { unduhBerkas } = await import("@/lib/waha/lampiran-tangkap");
+    modeCfg = "kosong";
+    jawaban = ditolak(401);
+    const galat = await unduhBerkas(berkasWaha).catch((e: Error) => e.message);
+    expect(galat).toMatch(/API key-nya tidak bisa dibuka/);
+    expect(galat).not.toMatch(/kedaluwarsa/);
+    expect(diminta[0]?.kunci).toBeNull();
+  });
+
+  it("galat membaca pengaturan tidak ditelan: berhenti sebelum mengunduh", async () => {
+    const { unduhBerkas } = await import("@/lib/waha/lampiran-tangkap");
+    modeCfg = "lempar";
+    jawaban = ditolak(401);
+    await expect(unduhBerkas(berkasWaha)).rejects.toThrow(/Pengaturan WhatsApp tidak bisa dibaca.*basis data terputus/);
+    expect(diminta).toHaveLength(0);
+  });
+
+  it("404 dari server WAHA tetap berarti berkasnya sudah kedaluwarsa", async () => {
+    const { unduhBerkas } = await import("@/lib/waha/lampiran-tangkap");
+    jawaban = ditolak(404);
+    await expect(unduhBerkas(berkasWaha)).rejects.toThrow(/^Server berkas menolak \(404\).*kedaluwarsa/);
+  });
+
+  it("403 dari tautan S3 bertanda tangan tetap berarti kedaluwarsa", async () => {
+    const { unduhBerkas } = await import("@/lib/waha/lampiran-tangkap");
+    jawaban = { body: "<Error>Request has expired</Error>", status: 403, type: "application/xml" };
+    await expect(
+      unduhBerkas("https://ember.s3.ap-southeast-1.amazonaws.com/default/foto.jpg?X-Amz-Signature=abc"),
+    ).rejects.toThrow(/^Server berkas menolak \(403\).*kedaluwarsa/);
+  });
 });
 
 describe("unduhBerkas: dokumen HTML asli tidak ditolak", () => {

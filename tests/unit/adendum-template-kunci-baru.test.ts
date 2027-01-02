@@ -136,6 +136,51 @@ describe("item lama di-HAPUS, item baru bernomor sama", () => {
   });
 });
 
+describe("identitas item baru membawa nomor revisi sumber template (DECISIONS 830)", () => {
+  // Progres dijumlahkan per identitas di SELURUH riwayat lokasi. Item XIII#4#+5
+  // yang dicabut adendum lama (tidak ada lagi di berkas rev6) tidak boleh
+  // "dihidupkan" item baru bernomor sama beserta progres lamanya.
+  const TANPA_ITEM_LAMA = NODES.filter((n) => n.lineageKey !== "XIII#4#+5");
+
+  async function bukuTanpaItemLama() {
+    const wb = new ExcelJS.Workbook();
+    const buf = await buildAdendumTemplateXlsx({
+      locationName: "Kemadang",
+      packageName: "Paket uji",
+      contractNumber: null,
+      vendorName: null,
+      revisionNo: 6,
+      revisionId: "rev-6",
+      totalValue: 1_000_000n,
+      nodes: TANPA_ITEM_LAMA,
+    });
+    await wb.xlsx.load(buf as unknown as ArrayBuffer);
+    return wb;
+  }
+
+  it("item baru bernomor 5 dari template rev6 → XIII#4#+r6.5, tidak pernah sama dengan kunci revisi lain", async () => {
+    const wb = await bukuTanpaItemLama();
+    const ws = wb.getWorksheet(ADENDUM_TEMPLATE_SHEET)!;
+    sisipItemBaru(ws, barisDari(ws, "Pagar BRC") + 1, { kode: "5", uraian: "Lampu taman", harga: 50_000, vol: 3 });
+
+    const kunci = kunciDari(parseAdendumTemplate(wb), "Lampu taman");
+    expect(kunci).toBe("XIII#4#+r6.5");
+    // Format lama (sebelum 830) dan buatan template revisi lain.
+    expect(kunci).not.toBe("XIII#4#+5");
+    expect(kunci).not.toBe("XIII#4#+r5.5");
+  });
+
+  it("berkas yang sama dibaca dua kali → kunci yang sama (pembacaan ulang arsip)", async () => {
+    const wb = await bukuTanpaItemLama();
+    const ws = wb.getWorksheet(ADENDUM_TEMPLATE_SHEET)!;
+    sisipItemBaru(ws, barisDari(ws, "Pagar BRC") + 1, { kode: "", uraian: "Lampu taman", harga: 50_000, vol: 3 });
+    const a = parseAdendumTemplate(wb).nodes.map((n) => n.lineageKey);
+    const b = parseAdendumTemplate(wb).nodes.map((n) => n.lineageKey);
+    expect(a).toEqual(b);
+    expect(a).toContain("XIII#4#+r6.baru1");
+  });
+});
+
 describe("salinan sungguhan tetap ditolak, dengan nomor baris", () => {
   it("uraian + harga sama dengan item lama di induk yang sama → ditolak, menyebut kedua baris", async () => {
     const wb = await buku();

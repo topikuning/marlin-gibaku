@@ -172,6 +172,9 @@ export function parseAdendumTemplate(wb: ExcelJS.Workbook): HasilTemplateAdendum
     const k = teks(ws.getCell(r, C_LINEAGE).value);
     if (k) kunciTerpakai.add(k);
   }
+  /** Awalan kunci item baru: nomor revisi sumber template (DECISIONS 830). */
+  const sumber = sumberRevisiTemplate(wb);
+  const awalanKunciBaru = sumber ? `r${sumber.revisionNo}.` : "";
 
   for (let r = ADENDUM_HEADER_ROW + 1; r <= ws.rowCount; r++) {
     const kode = teks(ws.getCell(r, C_KODE).value);
@@ -378,9 +381,19 @@ export function parseAdendumTemplate(wb: ExcelJS.Workbook): HasilTemplateAdendum
      * `flatten.ts`. Tanpa itu keduanya berkunci sama: pratinjau diam, lalu
      * penyimpanan ditolak `@@unique([revisionId, lineageKey])` di tengah jalan
      * dan yang sampai ke user pesan mentah Prisma. Audit 2026-09-15 (F-3).
+     *
+     * Kuncinya membawa NOMOR REVISI SUMBER template (`induk#+r6.5`). Progres
+     * dijumlahkan per lineageKey di seluruh riwayat lokasi, jadi item yang
+     * dicabut adendum LAMA – tidak ada lagi di berkas ini – tidak boleh hidup
+     * kembali lewat item baru bernomor sama. Nomor revisi yang pernah aktif
+     * tidak pernah dipakai ulang (`revisionNo` = maks + 1, revisi aktif tidak
+     * bisa dihapus), jadi kunci buatan template revisi lain tidak mungkin sama.
+     * Tetap deterministik per berkas. Berkas tanpa penanda revisi jatuh ke
+     * bentuk lama. DECISIONS 830.
      */
-    let key = `${induk}#+${kode || `baru${urut}`}`;
-    for (let n = 2; kunciTerpakai.has(key); n++) key = `${induk}#+${kode || `baru${urut}`}#${n}`;
+    const dasarKunci = `${induk}#+${awalanKunciBaru}${kode || `baru${urut}`}`;
+    let key = dasarKunci;
+    for (let n = 2; kunciTerpakai.has(key); n++) key = `${dasarKunci}#${n}`;
     kunciTerpakai.add(key);
     const vol = volAdendum ?? 0;
     nodes.push({

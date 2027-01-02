@@ -15,19 +15,6 @@ anti-double-input jadi constraint DB, keuangan transaksional, zod di boundary ba
 
 ## Data
 
-- 🟡 **ADD-KUNCI-RIWAYAT — item baru di template adendum bisa memakai identitas item
-  yang DICABUT di adendum yang lebih lama.** Sejak DECISIONS 829 item baru tidak lagi
-  bentrok dengan identitas mana pun di BERKAS itu (termasuk baris HAPUS). Tetapi item
-  yang sudah dicabut di revisi lebih lama tidak ada di berkas, dan progres dijumlahkan
-  per `lineageKey` di seluruh riwayat lokasi (`progress.ts` – kumulatif per lineageKey).
-  Contoh: adendum rev5 mencabut `XIII#4#+5` yang sudah berprogres; di template rev6
-  orang menambah item baru bernomor 5 di bawah XIII.4 → ia berkunci `XIII#4#+5` dan
-  mewarisi progres lama. Pembaca template sengaja murni (pembacaan ulang berkas di
-  `rincian/arsip.ts` harus menghasilkan kunci yang sama), jadi riwayat DB tidak bisa
-  dipakai di sana. FIX: sertakan nomor revisi sumber template dalam kunci item baru
-  (mis. `induk#+r6.5`) – deterministik per berkas dan tidak pernah sama lintas
-  revisi; tanya user dulu karena format kunci item baru berubah.
-
 - 🟡 **DATA-JUMLAH-NOL — item ber-`amount` 0 padahal volume dan harga satuannya
   terisi.** Terukur pada RAB aktif 16 lokasi: 3–19 baris per lokasi, dan di
   `purworejo` nilainya **Rp 22,95 juta** (19 baris). Sebabnya JUMLAH di berkas sumber
@@ -108,6 +95,12 @@ anti-double-input jadi constraint DB, keuangan transaksional, zod di boundary ba
 - 🟡 Rate limit baru ada untuk login dan panggilan AI (`ai-hub/guard.ts`, per user/jam &
   org/hari); server action lain belum dibatasi.
 - 🟢 CSP/security headers belum diset di next.config.
+- 🟡 **RAHASIA-01 · Rahasia yang gagal didekripsi terbaca "belum diatur"** (ditemukan
+  saat DECISIONS 831). `readStoredSecret` (`src/lib/ai/crypto.ts`) mengubah kegagalan
+  dekripsi menjadi `null`. Kalau `AI_SECRET_ENCRYPTION_KEY` berganti atau hilang, semua
+  rahasia tersimpan (API key AI, WAHA, Drive) tampak belum diisi, sementara layar Sistem
+  tetap berkata "tersimpan" karena hanya memeriksa teks mentahnya. Yang benar: sebut
+  "tersimpan tapi tidak bisa dibuka – kunci enkripsi berubah".
 
 ## Fitur ditunda sadar (lihat docs/rebuild/REBUILD_PLAN.md)
 

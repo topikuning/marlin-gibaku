@@ -5,7 +5,7 @@ import { ingestWaEvent } from "@/lib/waha/ingest";
 import { antreJawaban, prosesAntrean } from "@/lib/waha/antrean";
 import { isWaAckEvent, parseWaAck, parseWaEvent } from "@/lib/waha/ingest-parse";
 import { terapkanAck } from "@/lib/waha/gateway";
-import { pastikanHakAkses } from "@/lib/hak-akses/muat";
+import { HakAksesBelumTermuat, hakAksesTermuat, pastikanHakAkses } from "@/lib/hak-akses/muat";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +39,11 @@ export function GET() {
 export async function POST(req: Request) {
   // Pesan WA memeriksa hak pengirimnya dengan `can()` tanpa sesi (DECISIONS 793).
   await pastikanHakAkses();
+  // Belum pernah termuat: jangan periksa hak pengirim dengan hak bawaan.
+  // 503 supaya WAHA boleh mengirim ulang (DECISIONS 831).
+  if (!hakAksesTermuat()) {
+    return NextResponse.json({ ok: false, error: new HakAksesBelumTermuat().message }, { status: 503 });
+  }
   const expected = await getWahaWebhookSecret();
   const url = new URL(req.url);
   const provided = url.searchParams.get("token") ?? req.headers.get("x-webhook-secret");
