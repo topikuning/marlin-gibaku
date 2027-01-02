@@ -215,12 +215,16 @@ export async function tangkapLampiran(input: TangkapInput): Promise<TangkapHasil
  */
 export async function unduhBerkas(urlMentah: string): Promise<Buffer> {
   const { getWahaConfig } = await import("./config");
-  const { alamatMediaWaha, bukanJawabanWaha } = await import("./alamat-media");
-  let cfg: { baseUrl: string; apiKey: string } | null = null;
+  const { alamatMediaWaha, bukanJawabanWaha, sebabUnduhDitolak } = await import("./alamat-media");
+  // Pengaturan yang belum ada sudah dijawab `null`. Yang melempar berarti
+  // basis data gagal dibaca. Dulu galat itu ditelan: unduhan jalan tanpa API
+  // key, WAHA menolak 401, dan layarnya menyebut "mungkin kedaluwarsa"
+  // (DECISIONS 831).
+  let cfg: { baseUrl: string; apiKey: string } | null;
   try {
     cfg = await getWahaConfig();
-  } catch {
-    /* konfigurasi belum ada – tetap coba apa adanya, tanpa kunci */
+  } catch (err) {
+    throw new Error(`Pengaturan WhatsApp tidak bisa dibaca: ${err instanceof Error ? err.message : "galat basis data"}.`);
   }
   const { url, kirimKunci } = alamatMediaWaha(urlMentah, cfg?.baseUrl ?? null);
   let res: Response;
@@ -250,11 +254,7 @@ export async function unduhBerkas(urlMentah: string): Promise<Buffer> {
   // berkasnya – dokumen .html kiriman orang (DECISIONS 828).
   const asing = bukanJawabanWaha(res.url || url, res.headers.get("content-type"), res.ok && kirimKunci);
   if (asing) throw new Error(asing);
-  if (!res.ok) {
-    throw new Error(
-      `Server berkas menolak (${res.status}). Alamat berkas dari WAHA hanya berlaku sebentar, jadi mungkin sudah kedaluwarsa.`,
-    );
-  }
+  if (!res.ok) throw new Error(sebabUnduhDitolak(res.status, { url, kirimKunci, adaPengaturan: cfg !== null }));
   const ab = await res.arrayBuffer();
   if (ab.byteLength > BATAS_UNDUH_BYTE) throw new Error("Berkas terlalu besar untuk diunduh.");
   return Buffer.from(ab);

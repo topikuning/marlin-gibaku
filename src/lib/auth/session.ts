@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { can, isCrossLocation, type Capability } from "@/lib/authz";
 import { diLatar } from "./latar";
-import { pastikanHakAkses } from "@/lib/hak-akses/muat";
+import { pastikanHakAkses, wajibHakAksesTermuat } from "@/lib/hak-akses/muat";
 import type { UserRole } from "@/generated/prisma/enums";
 
 export const SESSION_COOKIE = "marlin_session";
@@ -84,6 +84,8 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
+  // Belum pernah termuat → tolak, jangan jalan dengan hak bawaan (DECISIONS 831).
+  wajibHakAksesTermuat();
   const session = await db.session.findUnique({
     where: { id: hashToken(token) },
     include: {

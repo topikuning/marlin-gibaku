@@ -21,6 +21,34 @@ import { db } from "@/lib/db";
  * Pintu sama dengan draf harga AI: `ai.generate` + `rapl.manage`.
  */
 
+/**
+ * Lokasi yang gagal di estimasi paket dicatat sebagai proses `gagal` beserta
+ * sebabnya, di tempat yang sama dengan proses lain lokasi itu. Dulu galatnya
+ * hanya masuk log: layar berkata "dimulai untuk N lokasi", lalu satu lokasi
+ * diam selamanya (DECISIONS 831). Proses yang sudah tercatat ditutup gagal,
+ * tidak dibiarkan menggantung "menunggu".
+ */
+async function catatLokasiGagal(locationId: string, runId: string | null, userId: string, err: unknown): Promise<void> {
+  const errorMessage = `Estimasi harga lokasi ini gagal dimulai: ${err instanceof Error ? err.message : "galat tak dikenal"}`.slice(0, 500);
+  const selesaiAt = new Date();
+  try {
+    if (runId) {
+      await db.hsdUsulanRun.updateMany({
+        where: { id: runId, status: "menunggu" },
+        data: { status: "gagal", pendingSince: null, errorMessage, selesaiAt },
+      });
+    } else {
+      await db.hsdUsulanRun.create({
+        data: { locationId, status: "gagal", pendingSince: null, errorMessage, requestedById: userId, selesaiAt },
+      });
+    }
+  } catch (e) {
+    // Basis data yang menolak catatan gagal juga menolak proses apa pun;
+    // yang tersisa hanya log.
+    console.error("[harga-wilayah] catatan lokasi gagal ikut gagal:", e);
+  }
+}
+
 export async function estimasiHargaPaketAction(args: {
   packageId: string;
 }): Promise<{ ok: true; lokasi: number } | { ok: false; error: string }> {
@@ -59,6 +87,7 @@ export async function estimasiHargaPaketAction(args: {
     const { jalankanUsulanSemua } = await import("@/lib/ahsp/hsd-ai-latar");
     void jalankanDiLatar(async () => {
       for (const l of lokasi) {
+        let runId: string | null = null;
         try {
           const siap = await siapkanTargetHarga(l.id);
           if ("error" in siap) continue; // semua sudah berharga
@@ -67,9 +96,11 @@ export async function estimasiHargaPaketAction(args: {
             data: { locationId: l.id, status: "menunggu", pendingSince: penanda, diminta: siap.totalKosong, totalKosong: siap.totalKosong, requestedById: user.id },
             select: { id: true },
           });
+          runId = run.id;
           await jalankanUsulanSemua(user, { runId: run.id, penanda, locationId: l.id, semua: true });
         } catch (err) {
           console.error("[harga-wilayah] estimasi paket – satu lokasi gagal:", err);
+          await catatLokasiGagal(l.id, runId, user.id, err);
         }
       }
     });

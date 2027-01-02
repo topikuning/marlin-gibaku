@@ -608,7 +608,9 @@ async function simpanFoto(m: ParsedWaMessage, user: SessionUser, sesi: Sesi): Pr
     gpsAsli = foto.gpsSource === "exif";
   } catch (err) {
     // Pesan PhotoError dan penolakan unduhan ditulis untuk orang; galat lain
-    // (basis data, jaringan) tidak dikirim mentah ke WhatsApp.
+    // (basis data, jaringan) tidak dikirim mentah ke WhatsApp. Penolakan API
+    // key (DECISIONS 831) sengaja tidak diawali "Server berkas menolak": itu
+    // urusan admin, jadi masuk log dan orang lapangan mendapat kalimat umum.
     const untukOrang =
       err instanceof PhotoError || (err instanceof Error && /^(Server berkas menolak|Berkas terlalu besar)/.test(err.message));
     if (!untukOrang) console.error("[wa/lapor] gagal menyimpan foto:", err);

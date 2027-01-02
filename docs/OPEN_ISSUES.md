@@ -95,6 +95,12 @@ anti-double-input jadi constraint DB, keuangan transaksional, zod di boundary ba
 - 🟡 Rate limit baru ada untuk login dan panggilan AI (`ai-hub/guard.ts`, per user/jam &
   org/hari); server action lain belum dibatasi.
 - 🟢 CSP/security headers belum diset di next.config.
+- 🟡 **RAHASIA-01 · Rahasia yang gagal didekripsi terbaca "belum diatur"** (ditemukan
+  saat DECISIONS 831). `readStoredSecret` (`src/lib/ai/crypto.ts`) mengubah kegagalan
+  dekripsi menjadi `null`. Kalau `AI_SECRET_ENCRYPTION_KEY` berganti atau hilang, semua
+  rahasia tersimpan (API key AI, WAHA, Drive) tampak belum diisi, sementara layar Sistem
+  tetap berkata "tersimpan" karena hanya memeriksa teks mentahnya. Yang benar: sebut
+  "tersimpan tapi tidak bisa dibuka – kunci enkripsi berubah".
 
 ## Fitur ditunda sadar (lihat docs/rebuild/REBUILD_PLAN.md)
 

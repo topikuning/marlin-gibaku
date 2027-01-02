@@ -94,6 +94,7 @@ hilang.
 
 | # | Tanggal | Keputusan |
 |---|---|---|
+| 831 | 2027-01-02 | Galat yang ditelan diam-diam, empat tempat: unduhan WhatsApp menyebut API key ditolak/tak terbaca, bukan "kedaluwarsa"; hak akses yang gagal dimuat sejak awal menolak permintaan bersesi (webhook 503), bukan jatuh ke bawaan; layar Sistem tidak menampilkan matriks bawaan saat gagal dibaca; estimasi harga paket mencatat lokasi yang gagal |
 | 830 | 2027-01-01 | Kunci item baru template adendum membawa nomor revisi sumber (`XIII#4#+r6.5`): item yang dicabut adendum lama tidak bisa dihidupkan kembali oleh item baru bernomor sama beserta progresnya; deterministik per berkas, kunci lama tetap sah. Menutup `ADD-KUNCI-RIWAYAT` |
 | 829 | 2027-01-01 | Template adendum: item baru tidak lagi meminjam identitas item adendum lama bernomor sama (Kemadang rev6 ditolak "identitas kembar XIII#4#+5"), dan tidak mewarisi identitas item yang di-HAPUS; semua identitas di berkas dibaca dulu. Salinan tanpa kolom identitas (uraian + harga sama, induk sama) tetap ditolak dengan nomor baris. Sisa: identitas item yang dicabut di revisi lebih lama → OPEN_ISSUES `ADD-KUNCI-RIWAYAT` |
 | 828 | 2026-12-31 | Dua bug dari 826 (hasil review): dokumen `.html` asli dari tautan S3 bertanda tangan tidak lagi ditolak sebagai "bukan API WAHA" (pemeriksaan halaman web hanya untuk server WAHA sendiri); `getGroupInfo` membaca 404 dari kode status, bukan teks pesan yang kini memuat alamat server (port 4040 dulu terbaca "grup tidak ditemukan") |

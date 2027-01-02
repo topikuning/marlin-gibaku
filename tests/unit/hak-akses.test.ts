@@ -163,4 +163,26 @@ describe("pengaturan dimuat sebelum can() dipakai", () => {
     const awal = s.indexOf("export async function POST");
     expect(s.indexOf("await pastikanHakAkses();", awal)).toBeGreaterThan(awal);
   });
+  // DECISIONS 831: gagal dimuat sejak awal → ditolak, bukan jalan dengan hak bawaan.
+  // Penolakannya SESUDAH cookie diperiksa: tamu tanpa sesi tidak butuh hak akses,
+  // dan prerender `next build` (tanpa basis data) berhenti di `cookies()` lebih dulu.
+  it("permintaan bersesi ditolak selama pengaturan belum pernah termuat", () => {
+    const s = baca("src/lib/auth/session.ts");
+    const awal = s.indexOf("export const getCurrentUser");
+    const cek = s.indexOf("wajibHakAksesTermuat();", awal);
+    expect(cek).toBeGreaterThan(s.indexOf("if (!token) return null;", awal));
+    expect(cek).toBeLessThan(s.indexOf("db.session.findUnique", awal));
+  });
+  it("layar Sistem tidak menampilkan matriks bawaan saat pengaturan gagal dibaca", () => {
+    const s = baca("src/app/(app)/sistem/page.tsx");
+    expect(s).not.toMatch(/bacaPenggantiHakAkses\(\)\.catch\(\(\) => new Map\(\)\)/);
+    expect(s).toContain('title="Pengaturan hak akses gagal dibaca"');
+  });
+  it("webhook WhatsApp tidak memeriksa pesan selama pengaturan belum pernah termuat", () => {
+    const s = baca("src/app/api/waha/webhook/route.ts");
+    const awal = s.indexOf("export async function POST");
+    const cek = s.indexOf("if (!hakAksesTermuat())", awal);
+    expect(cek).toBeGreaterThan(s.indexOf("await pastikanHakAkses();", awal));
+    expect(cek).toBeLessThan(s.indexOf("await req.json()", awal));
+  });
 });

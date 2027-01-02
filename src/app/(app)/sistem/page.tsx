@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Fragment, type ReactNode } from "react";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { ButtonLink, Card, CardHeader, CardBody, KpiCard, StatusPill } from "@/components/ui";
+import { Banner, ButtonLink, Card, CardHeader, CardBody, KpiCard, StatusPill } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { requireCapabilityPage } from "@/lib/auth/page-guard";
 import { env } from "@/lib/env";
@@ -157,19 +157,27 @@ export default async function SistemPage() {
 
   const todayStart = jakartaToday();
   // Hak akses per peran: bawaan + pengaturan Super Admin (DECISIONS 793).
-  const penggantiHakAkses: PenggantiHakAkses = await bacaPenggantiHakAkses().catch(() => new Map());
-  const jumlahHakAksesDiatur = [...penggantiHakAkses.values()].reduce((n, m) => n + m.size, 0);
-  const barisHakAkses: BarisHakAksesView[] = CAPABILITIES.map((cap) => ({
-    cap,
-    label: LABEL_KEWENANGAN[cap],
-    kelompok: kelompokKewenangan(cap),
-    sel: ALL_ROLES.map((role) => ({
-      role,
-      berlaku: hakAksesBerlaku(role, cap, penggantiHakAkses),
-      bawaan: ROLE_CAPABILITIES[role].has(cap),
-      kunci: kunciHakAkses(role, cap),
-    })),
-  })).sort((x, y) => URUTAN_KELOMPOK.indexOf(x.kelompok) - URUTAN_KELOMPOK.indexOf(y.kelompok));
+  // Gagal dibaca ≠ belum ada yang diatur. Dulu `.catch(() => new Map())`
+  // menampilkan matriks bawaan, seolah pengaturan Super Admin hilang
+  // (DECISIONS 831). Sekarang matriksnya diganti pemberitahuan.
+  const penggantiHakAkses: PenggantiHakAkses | null = await bacaPenggantiHakAkses().catch((e: unknown) => {
+    console.error("[sistem] pengaturan hak akses gagal dibaca:", e);
+    return null;
+  });
+  const jumlahHakAksesDiatur = penggantiHakAkses ? [...penggantiHakAkses.values()].reduce((n, m) => n + m.size, 0) : 0;
+  const barisHakAkses: BarisHakAksesView[] | null = penggantiHakAkses
+    ? CAPABILITIES.map((cap) => ({
+        cap,
+        label: LABEL_KEWENANGAN[cap],
+        kelompok: kelompokKewenangan(cap),
+        sel: ALL_ROLES.map((role) => ({
+          role,
+          berlaku: hakAksesBerlaku(role, cap, penggantiHakAkses),
+          bawaan: ROLE_CAPABILITIES[role].has(cap),
+          kunci: kunciHakAkses(role, cap),
+        })),
+      })).sort((x, y) => URUTAN_KELOMPOK.indexOf(x.kelompok) - URUTAN_KELOMPOK.indexOf(y.kelompok))
+    : null;
   const lokasiKembar = await laporanLokasiKembar(user.orgId);
   const [auditLogs, sessionCount, branding, wahaDisplay, photoStamp, activeUsers, auditToday, roleCounts] =
     await Promise.all([
@@ -762,13 +770,21 @@ export default async function SistemPage() {
           subtitle="Siapa boleh melakukan apa. Super Admin bisa mengaturnya di sini (DECISIONS 793)."
         />
         <CardBody>
-          <MatriksHakAkses
-            peran={ALL_ROLES.map((role) => ({ role, label: ROLE_LABEL[role] }))}
-            tangga={[...TANGGA_PERAN]}
-            baris={barisHakAkses}
-            bolehUbah={user.role === "super_admin"}
-            jumlahDiatur={jumlahHakAksesDiatur}
-          />
+          {barisHakAkses ? (
+            <MatriksHakAkses
+              peran={ALL_ROLES.map((role) => ({ role, label: ROLE_LABEL[role] }))}
+              tangga={[...TANGGA_PERAN]}
+              baris={barisHakAkses}
+              bolehUbah={user.role === "super_admin"}
+              jumlahDiatur={jumlahHakAksesDiatur}
+            />
+          ) : (
+            <Banner
+              tone="error"
+              title="Pengaturan hak akses gagal dibaca"
+              description="Matriksnya tidak ditampilkan supaya tidak terbaca seolah semua hak masih bawaan. Muat ulang halaman ini sebentar lagi."
+            />
+          )}
         </CardBody>
       </Card>
     </div>
